@@ -44,10 +44,10 @@ mean proven free of bugs.
 
 ## How we know
 
-| Signal | 2026-11-27 |
+| Signal | 2026-11-28 |
 |---|---|
-| Live suite (`test/t-hub.sh`) | 451 passed, 0 failed |
-| Unit coverage: `eval` / `provider` / `flow` / `hub` | 76% / 54% / 46% / 24% |
+| Live suite (`test/t-hub.sh`) | 504 passed, 0 failed |
+| Unit coverage: `eval` / `provider` / `flow` / `hub` | 79% / 54% / 76% / 54% |
 | No unit tests | `bkn`, `out`; `update` and the CLI are tested for their spec behaviour, not every command |
 | TDD | mandatory from 2026-11-27; older code is not yet covered |
 
