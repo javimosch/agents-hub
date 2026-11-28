@@ -27,7 +27,7 @@ bash examples/signup-flow.sh     # also needs python3; no AHUB_MODEL, no tokens
 
 ## Answer it yourself
 
-With `-i` (`ahub` newer than 0.16.0, Linux) the sign-up flow asks you, and hides
+With `-i` (`ahub` 0.17.0 or later, Linux) the sign-up flow asks you, and hides
 the password as you type. In one terminal, from the repo:
 
 ```sh
