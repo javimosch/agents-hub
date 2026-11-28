@@ -541,6 +541,43 @@ chk "the output does not hold it"     "0" "$(printf '%s' "$SOUT" | grep -c "$SPW
 chk "nor does the stored run"         "0" "$(a flow runs --run "$SRUN" | grep -c "$SPW")"
 chk "nor does bkn's database"         "0" "$(cat "$BKN_DATA"* | grep -ac "$SPW")"
 
+# --- asking a person, only when told to -------------------------------------
+chk "-i without a terminal is refused" "82" "$(code flow run signin -i </dev/null)"
+chk "as no_terminal"                  "no_terminal" "$(err_type)"
+cat >"$WORK/askflow2.json" <<'FLOW'
+{"name":"asked","start":"hi","steps":{
+ "hi":{"type":"message","text":"welcome\u001b[2J","next":"mail"},
+ "mail":{"type":"collect_input","var":"mail","prompt":"Email?\u001b]0;owned\u0007","required":true,"next":"pw"},
+ "pw":{"type":"collect_input","var":"pw","prompt":"Password?","required":true,"secret":true,"next":"use"},
+ "use":{"type":"cmd","command":"cat","stdin":"{{pw}}","var":"echoed","next":"done"},
+ "done":{"type":"end"}}}
+FLOW
+a flow create --file "$WORK/askflow2.json" >/dev/null
+drive() { # drive <steps> <ahub args...>  -> sets D, and $WORK/tty-out holds stdout
+  local steps="$1"; shift
+  D="$(python3 "$ROOT/test/pty-drive.py" "$WORK/tty-out" "$steps" -- "$AHUB" "$@")"
+}
+drive '[["Email?","a@b.test\r"],["(hidden)","zz-typed-password\r"]]' flow run asked -i
+chk "it asks, and the run completes"  "0|completed|" "$(printf '%s' "$D" | j exit)|$(j status <"$WORK/tty-out")|$(printf '%s' "$D" | j problem)"
+chkin "messages are shown on the way" "welcome" "$(printf '%s' "$D" | j terminal)"
+chk "control codes never reach the terminal" "0" "$(printf '%s' "$D" | j terminal | grep -c $'\033')"
+chk "the password is never on screen" "0" "$(printf '%s' "$D" | j terminal | grep -c 'zz-typed')"
+chk "nor in the result on stdout"     "0" "$(grep -c 'zz-typed' "$WORK/tty-out")"
+chk "but it reached the step"         "[redacted]" "$(j data.echoed <"$WORK/tty-out")"
+chk "the terminal echoes again"       "on" "$(printf '%s' "$D" | j echo)"
+chk "nor is it in the stored run"     "0" "$(a flow runs --run "$(j run <"$WORK/tty-out")" | grep -c 'zz-typed')"
+for key in '\u0003:Ctrl-C' '\u0004:Ctrl-D' '\u001a:Ctrl-Z'; do
+  drive '[["Email?","a@b.test\r"],["(hidden)","'"${key%%:*}"'"]]' flow run asked -i
+  chk "${key##*:} at a password leaves"   "92" "$(printf '%s' "$D" | j exit)"
+  chk "and the terminal echoes again"     "on" "$(printf '%s' "$D" | j echo)"
+done
+LEFT="$(printf '%s' "$D" | j terminal | grep -o 'flow resume [0-9A-Z]*' | head -1 | awk '{print $3}')"
+chk "the run it left is paused"       "paused" "$(a flow runs --run "$LEFT" | j run.status)"
+drive '[["(hidden)","zz-second-try\r"]]' flow resume "$LEFT" -i
+chk "and -i resumes it"               "completed" "$(j status <"$WORK/tty-out")"
+drive '[["Email?","\u0004"]]' flow run asked --interactive
+chk "leaving at a first question"     "92|on" "$(printf '%s' "$D" | j exit)|$(printf '%s' "$D" | j echo)"
+
 # --- the cmd tool -----------------------------------------------------------
 # Flows could always reach the world; agents could only look things up. This
 # closes that, but the argv author changes from a human to a model, so the

@@ -2,6 +2,7 @@
 # A sign-up that pauses for an email, then for a password it never keeps.
 # Needs a configured, logged-in ahub, jq, curl and python3. No model, no
 # tokens. It uses port 8765 and a stand-in API.
+# To answer it yourself instead, see "Answer it yourself" in README.md.
 . "$(dirname "$0")/lib.sh"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 

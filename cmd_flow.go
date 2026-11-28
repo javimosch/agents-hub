@@ -13,9 +13,11 @@ import (
 	"github.com/javimosch/agents-hub/internal/hub"
 	"github.com/javimosch/agents-hub/internal/out"
 	"github.com/javimosch/agents-hub/internal/provider"
+	"github.com/javimosch/agents-hub/internal/term"
 )
 
 func flowCmd(fl *flags) {
+	checkInteractive(fl)
 	switch fl.arg(0) {
 	case "validate":
 		flowValidate(fl)
@@ -225,21 +227,55 @@ func flowRun(fl *flags, resumeID string) {
 	// A flow gets a deadline of its own. Step timeouts bound one command; a
 	// flow can run long through many quick steps instead, and an unattended
 	// run with no ceiling is a process nobody reaps.
-	ctx, cancel := context.WithTimeout(context.Background(),
-		time.Duration(fl.intVal("timeout", 1800))*time.Second)
-	defer cancel()
-	if resumeID == "" {
+	limit := &budget{left: time.Duration(fl.intVal("timeout", 1800)) * time.Second, now: time.Now}
+	started := resumeID != ""
+	if !started {
 		run = flow.NewRun(f, inputs)
-		engine.Start(ctx, run)
-	} else {
-		engine.Resume(ctx, run, inputs)
+	}
+	advance := func(in map[string]string) {
+		limit.spend(func(allowed time.Duration) {
+			ctx, cancel := context.WithTimeout(context.Background(), allowed)
+			defer cancel()
+			if !started {
+				started = true
+				engine.Start(ctx, run)
+				return
+			}
+			engine.Resume(ctx, run, in)
+		})
+	}
+	save := func() error {
+		_, err := h.SaveRun(run)
+		return err
 	}
 
-	saved, serr := h.SaveRun(run)
-	if serr != nil {
-		fail(serr, "save run")
+	if fl.has("interactive") {
+		held := map[string]string{}
+		for _, name := range flow.SecretVars(f) {
+			if v, ok := inputs[name]; ok {
+				held[name] = v
+			}
+		}
+		first := true
+		err = converse(run, conversation{
+			advance: func(in map[string]string) {
+				if first { // everything the command line gave
+					first, in = false, inputs
+				}
+				advance(in)
+			},
+			save: save,
+			ask:  askTerminal,
+			say:  func(m string) { out.Log("%s", term.Clean(m)) },
+		}, held)
+	} else {
+		advance(inputs)
+		err = save()
 	}
-	report(saved)
+	if err != nil {
+		fail(err, "save run")
+	}
+	report(run)
 }
 
 // report emits the run, and turns a paused or failed run into the exit code

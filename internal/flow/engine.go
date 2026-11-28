@@ -205,9 +205,9 @@ func (e *Engine) do(ctx context.Context, run *Run, name string, s Step) {
 			e.fail(run, name+": "+err.Error())
 			return
 		}
-		// Pausing is how a wizard works in a tool that must never prompt: the
-		// run stops, says what it needs, and the caller resumes it with the
-		// value. Nothing blocks on a terminal that may not exist.
+		// Pausing is how a wizard works without prompting: the run stops, says
+		// what it needs, and the caller resumes it with the value. The engine
+		// never reads from anybody; -i is the CLI doing that between pauses.
 		run.Status = StatusPaused
 		run.Needs = &Need{Var: s.Var, Prompt: prompt, Secret: s.Secret}
 		e.trace(run, name, s.Type, "waiting for "+s.Var, 0)

@@ -5,7 +5,8 @@
 `ahub` runs a configured agent non-interactively and keeps the conversation
 durably in [bkn](https://github.com/javimosch/bkn). The caller is usually another
 agent, a script or a timer, so everything is built for a caller that reads JSON,
-branches on exit codes and is not there to answer a prompt.
+branches on exit codes and is not there to answer a prompt. A person who wants
+to be asked says so with `-i`.
 
 It is the agentic spine alone: no UI, no widget, no vector store.
 
@@ -20,8 +21,10 @@ It is the agentic spine alone: no UI, no widget, no vector store.
   `ask` calls a model. An agent improvises when the path is not known.
 - **Context should be readable.** Memories and skills are text that somebody
   wrote on purpose and a human can correct. There is no RAG, by choice.
-- **The caller owns retries and branching.** No internal retries and no
-  prompts. A failure is typed, and says what to do next.
+- **Agent first, CLI first.** Nothing prompts by default. `-i` on a flow is the
+  one exception, asked for each time.
+- **The caller owns retries and branching.** No internal retries. A failure is
+  typed, and says what to do next.
 - **A claim should be checkable.** Cost is reported, behaviour changes are
   scored by evals, and code changes start with a failing test.
 

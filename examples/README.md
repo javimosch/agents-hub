@@ -25,6 +25,27 @@ bash examples/signup-flow.sh     # also needs python3; no AHUB_MODEL, no tokens
 | [weather-page/](weather-page/README.md) | a daily job with no model: fetch, format, publish, check it arrived |
 | [log-budget.json](log-budget.json) | a flow that keeps the system journal under a budget, with no model call |
 
+## Answer it yourself
+
+With `-i` (`ahub` newer than 0.16.0, Linux) the sign-up flow asks you, and hides
+the password as you type. In one terminal, from the repo:
+
+```sh
+python3 -B examples/signup-api.py 8765 /tmp/signup-seen
+```
+
+The stand-in writes the last request it got, password and all, to that file: use
+a made-up password. In another terminal:
+
+```sh
+ahub config set --allow-host 127.0.0.1
+ahub flow create --file examples/signup-flow.json
+ahub flow run example-signup -i
+```
+
+Afterwards, `ahub flow rm example-signup` and
+`ahub config set --deny-host 127.0.0.1`.
+
 **What they touch.** Each removes the agent, schedule, flow, threads and eval it
 created when it ends. The scores of the eval runs stay as history, and tokens
 spent count toward your daily budget. `command-limits.sh` and `crash-resume.sh` add command

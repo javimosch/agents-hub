@@ -33,6 +33,7 @@ scaffolding: leave it running, outside the repo, and delete only the spike.
 | `internal/hub` | the domain: agents, threads, messages, the chat turn, the tool loop |
 | `internal/memory` | the memgraph wrapper: recall, skills, and the rules that keep it safe |
 | `internal/flow` | the deterministic engine: definition, validator, templating, steps |
+| `internal/term` | asks a person, for `-i` only: hidden input, terminal restored |
 | `internal/proc` | runs a subprocess so its deadline holds for the whole process group |
 | `internal/bkn` | HTTP client for the backend; the only place that knows bkn's wire shapes |
 | `internal/provider` | the model layer: one interface, one OpenAI-compatible impl |
@@ -75,8 +76,12 @@ repo runs on.
 - **Capability lists live in the operator's profile, never in content.** A
   flow definition, a tool argument and a model's output are all data. Data
   never names what may be executed or reached.
-- **A flow step never prompts.** If it needs something it does not have, it
-  pauses and exits 92. Nothing in this tool may block on a terminal.
+- **Nothing waits for terminal input unless `-i` is passed.** A flow step that
+  needs something it does not have pauses and exits 92. `-i` is a person's
+  explicit request to be asked: never infer it from there being a terminal,
+  refuse it without one before anything runs, and never let it grant anything.
+  Only `internal/term` reads from a person, and only the CLI calls it; the
+  engine never does.
 
 ## Before committing
 

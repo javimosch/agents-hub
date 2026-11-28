@@ -231,9 +231,31 @@ cli-output-spec, so a flow can branch on a **typed exit code** — 105 means
 retry, 82 means fix the arguments, 92 means it isn't installed — and a `cmd`
 step sets `<var>`, `<var>_code` and `<var>_err` for exactly that.
 
-**A flow never prompts.** `collect_input` pauses, stores the run in bkn, and
-exits 92 with the resume command; `ahub flow resume <id> --input k=v`
-continues it, from another machine or another day if you like.
+**A flow does not prompt unless you ask it to.** `collect_input` pauses, stores
+the run in bkn, and exits 92 with the resume command; `ahub flow resume <id>
+--input k=v` continues it, from another machine or another day if you like.
+
+**`-i` asks you instead**, on `flow run` and `flow resume`:
+
+```sh
+ahub flow run signup -i
+# Email address? ada@example.test
+# Choose a password (hidden)
+```
+
+- Only the flag turns it on. A terminal alone never does, so an agent working in
+  one is not left waiting. `-i` with no terminal on stdin and stderr exits 82
+  (`no_terminal`) before anything runs, and with `--no-interactive` it exits 85.
+- Questions and the flow's messages go to stderr. The result is the same JSON on
+  stdout, with the same exit codes.
+- A secret is not shown as you type. It is held in memory until the command
+  ends, so a later question does not make you type it twice, and is still never
+  saved.
+- The run is saved before each question. Ctrl-C, Ctrl-D or Ctrl-Z leaves it
+  paused and the terminal as it was (exit 92); resume it with or without `-i`.
+- `--timeout` counts the time the flow runs, not the time you take to answer.
+- It grants nothing: the same commands, hosts and secret rules apply.
+- Linux only. Elsewhere `-i` is refused, not run with a visible password.
 
 **A secret input is used and not kept.** Mark a step `"secret": true` for a
 password or a one-time code:
@@ -462,7 +484,7 @@ streamed; `ahub thread show` has it.
 go build -o bin/ahub . && bash test/t-hub.sh
 ```
 
-432 assertions against a throwaway bkn, a real HTTP provider that echoes its
+451 assertions against a throwaway bkn, a real HTTP provider that echoes its
 prompt back, and a stand-in memgraph. Nothing inside the binary under test is
 mocked, so history replay, the system prompt, the memory block and the skill
 block are each proved to reach the model rather than assumed — including one
@@ -476,7 +498,7 @@ so replaying a thread that contains tool turns is tested rather than hoped for.
 
 | Spec | State |
 |---|---|
-| cli-output-spec | adopted. `--help` never runs a command, and an unknown flag is refused. `--json`, `--no-interactive` and `--yes` are accepted: output is always JSON and nothing prompts |
+| cli-output-spec | adopted. `--help` never runs a command, and an unknown flag is refused. `--json`, `--no-interactive` and `--yes` are accepted: output is always JSON, and nothing prompts unless `flow run -i` or `flow resume -i` asks for it |
 | cli-guide-spec | adopted. `guide`, `--human` |
 | cli-update-spec 1.1 | adopted. `update [--check] [--force]`, notice, [install.sh](install.sh), `install`/`uninstall`. The version is re-hashed, so no `VERSION` file is kept |
 | cli-feedback-spec | adopted, relay only |
