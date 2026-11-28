@@ -696,7 +696,8 @@ chk "it can be stopped"               "True"    "$(a job stop "$SL" | j stopped)
 chk "and reads as stopped"            "stopped" "$(a job show "$SL" | j job.status)"
 
 # A command starts processes of its own, and stopping the job must reach them.
-alive() { pgrep -fx "sleep $1" >/dev/null && echo alive || echo gone; }
+# A command ahub starts itself shows its full path; one a shell starts may not.
+alive() { pgrep -fx "(/[^ ]*/)?sleep $1" >/dev/null && echo alive || echo gone; }
 settle() { for _ in $(seq 1 50); do [ "$(alive "$1")" = "$2" ] && break; sleep 0.1; done; alive "$1"; }
 a config set --allow-tool-cmd 'sh -c' --allow-tool-arg 'sh -c *' >/dev/null
 TREE="$(a job start --command 'sh -c' --args 'sleep 6171 & wait' | j job.id)"
@@ -711,8 +712,13 @@ chk "it says the job still runs"          "job_still_running" "$(err_type)"
 chk "the record still says running"       "running" "$(a job show "$STUB" | j job.status)"
 pkill -KILL -fx "sleep 6175"
 chk "once it ends it reads as stopped"    "stopped" "$(a job wait "$STUB" --timeout 20 | j status)"
-chk "stop right after start works"        "True"    "$(a job stop "$(a job start --command sleep --args 6173 | j job.id)" | j stopped)"
+RN="$(a job start --command sleep --args 6173 | j job.id)"
+chk "a command ahub starts itself is seen" "alive"  "$(settle 6173 alive)"
+chk "stopping it works"                   "True"    "$(a job stop "$RN" | j stopped)"
 chk "and leaves nothing running"          "gone"    "$(settle 6173 gone)"
+chk "stop right after start works"        "True"    "$(a job stop "$(a job start --command sleep --args 6176 | j job.id)" | j stopped)"
+sleep 1
+chk "and the command never survives it"   "gone"    "$(alive 6176)"
 a config set --deny-tool-cmd 'sh -c' >/dev/null
 
 # Records are shared between machines, so a pid in one is never signalled. The
@@ -1230,6 +1236,76 @@ if command -v jq >/dev/null; then
 else
   echo "  skip weather-page example: needs jq"
 fi
+
+# --- scheduled flows -------------------------------------------------------
+# A flow on a timer acts with nobody watching: only the named runner takes it,
+# its commands are held to argument rules, and a run that never reports is not
+# run again.
+for n in $(a schedule list --limit 100 | python3 -c 'import json,sys;print(*[x["name"] for x in json.load(sys.stdin)["schedules"]])'); do a schedule disable "$n" >/dev/null; done
+due_now() { patch_store schedules "$1" '{"due_at":"2020-01-01T00:00:00Z"}'; }
+sched() { a schedule show "$1" | j "schedule.$2"; }
+printf '%s' '{"name":"greet","inputs":["team"],"start":"q","steps":{"q":{"type":"collect_input","var":"team","prompt":"team?","required":true,"next":"c"},"c":{"type":"cmd","command":"echo","args":["greetings","{{team}}"],"var":"o","next":"m"},"m":{"type":"message","text":"said {{o}}","next":"e"},"e":{"type":"end"}}}' >"$WORK/greet.json"
+a flow create --file "$WORK/greet.json" >/dev/null
+a config set --runner box-a --allow-cmd echo >/dev/null
+chk "a flow schedule needs a runner"      "82" "$(code schedule create --name fs --flow greet --input team=ops --every 1h)"
+chk "and every input it will ask for"     "82" "$(code schedule create --name fs --flow greet --runner box-a --every 1h)"
+chk "an unknown zone is refused"          "85" "$(code schedule create --name fs --flow greet --input team=ops --runner box-a --at 12:00 --tz Mars/Base)"
+chk "a flow that is not there"            "92" "$(code schedule create --name fs --flow nope --runner box-a --every 1h)"
+FS="$(a schedule create --name fs --flow greet --input team=ops --runner box-a --at 12:00 --tz Europe/Paris)"
+chkin "noon in Paris is stored as UTC"    ":00:00Z" "$(printf '%s' "$FS" | j schedule.next_run_at)"
+chk "at 10:00 or 11:00 UTC"               "True" "$(printf '%s' "$FS" | j schedule.next_run_at | grep -qE 'T1[01]:00:00Z' && echo True)"
+FSID="$(printf '%s' "$FS" | j schedule.id)"
+due_now "$FSID"
+a config set --runner box-b >/dev/null
+OT="$(a schedule tick)"
+chk "another machine does not run it"     "0"  "$(printf '%s' "$OT" | j ran)"
+chk "and says it is somebody else's"      "1"  "$(printf '%s' "$OT" | j elsewhere)"
+chk "nor does it list it as due"          "0"  "$(a schedule due | j count)"
+chk "by hand neither"                     "95" "$(code schedule run fs)"
+chk "with its own error"                  "wrong_runner" "$(err_type)"
+a config set --runner box-a >/dev/null
+
+chk "unlisted arguments fail the tick"    "105" "$(code schedule tick)"
+UR="$(a schedule runs --schedule fs --limit 1 | j runs.0.id)"
+chkin "naming the permission to add"      "--allow-cmd-arg" "$(a schedule runs --run "$UR" | j run.error)"
+chk "the same flow runs when attended"    "0" "$(code flow run greet --input team=ops)"
+a config set --allow-cmd-arg 'echo greetings' --allow-cmd-arg 'echo ops' >/dev/null
+due_now "$FSID"
+FT="$(a schedule tick)"
+chk "once listed, the tick runs it"       "ok" "$(printf '%s' "$FT" | j runs.0.status)"
+FR="$(a schedule runs --run "$(printf '%s' "$FT" | j runs.0.run)")"
+chkin "what the flow said is the answer"  "said greetings ops" "$(printf '%s' "$FR" | j run.answer)"
+chk "and its flow run reads back"         "completed" "$(a flow runs --run "$(printf '%s' "$FR" | j run.flow_run)" | j run.status)"
+chk "the next slot is later"              "0" "$(a schedule due | j count)"
+
+# A tick that dies mid-step.
+printf '%s' '{"name":"nap","start":"s","steps":{"s":{"type":"cmd","command":"sleep","args":["6190"],"next":"e"},"e":{"type":"end"}}}' >"$WORK/nap.json"
+a flow create --file "$WORK/nap.json" >/dev/null
+a config set --allow-cmd sleep --allow-cmd-arg 'sleep 6190' >/dev/null
+NP="$(a schedule create --name napper --flow nap --runner box-a --every 1h | j schedule.id)"
+due_now "$NP"
+"$AHUB" schedule tick >/dev/null 2>&1 &
+NT=$!
+chk "a scheduled step is running"         "alive" "$(settle 6190 alive)"
+chk "its run says so already"             "running" "$(a schedule runs --schedule napper --limit 1 | j runs.0.status)"
+chk "a second tick leaves it be"          "0" "$(code schedule tick)"
+chk "and does not call it interrupted"    "running" "$(a schedule runs --schedule napper --limit 1 | j runs.0.status)"
+kill -9 "$NT"; wait "$NT" 2>/dev/null; pkill -KILL -fx "(/[^ ]*/)?sleep 6190"
+chk "the next tick reports it"            "105" "$(code schedule tick)"
+IR="$(a schedule runs --schedule napper --limit 1 | j runs.0.id)"
+chk "as interrupted"                      "interrupted" "$(a schedule runs --run "$IR" | j run.status)"
+chkin "at the step it was on"             "at step s" "$(a schedule runs --run "$IR" | j run.error)"
+chk "its flow run cannot be resumed"      "95" "$(code flow resume "$(a schedule runs --run "$IR" | j run.flow_run)")"
+chk "it was not run again"                "1" "$(a schedule runs --schedule napper | j count)"
+due_now "$NP"
+chk "while held the tick stays red"       "105" "$(code schedule tick)"
+chk "and says why"                        "schedule_blocked" "$(err_type)"
+chk "still not run again"                 "1" "$(a schedule runs --schedule napper | j count)"
+chk "nor by hand"                         "95" "$(code schedule run napper)"
+chk "which has its own error"             "schedule_blocked" "$(err_type)"
+chk "enable releases it"                  "" "$(a schedule enable napper | j schedule.blocked)"
+chk "without firing the missed slot"      "0" "$(code schedule tick)"
+a schedule rm napper >/dev/null
 
 # --- install / update ------------------------------------------------------
 # cli-update-spec: a binary already in hand relocates itself, and updates

@@ -15,6 +15,8 @@ import (
 type ScheduleRun struct {
 	ID         string         `json:"id,omitempty"`
 	Schedule   string         `json:"schedule"`
+	Flow       string         `json:"flow,omitempty"`
+	FlowRun    string         `json:"flow_run,omitempty"`
 	ScheduleID string         `json:"schedule_id,omitempty"`
 	Status     string         `json:"status"` // ok | failed
 	Trigger    string         `json:"trigger"`
@@ -163,30 +165,46 @@ func (h *Hub) finishScheduleRun(a Schedule, run *ScheduleRun, started time.Time,
 	}
 	run.Duration = time.Since(started).Milliseconds()
 
-	body, _ := json.Marshal(run)
-	rec, err := h.C.Create(RefScheduleRuns, map[string]any{
-		"schedule": run.Schedule, "schedule_id": run.ScheduleID, "status": run.Status,
-		"trigger": run.Trigger, "thread": run.Thread, "steps": run.Steps,
-		"tokens": run.Tokens, "duration_ms": run.Duration,
-		"started_at": run.Started, "state": string(body),
-		"created_at": now(),
-	})
-	if err != nil {
+	if err := h.writeScheduleRun(run); err != nil {
 		return run, err
 	}
-	run.ID = rec.Str("id")
 
 	fields := map[string]any{
 		"last_run_at": run.Started, "last_status": run.Status,
 		"runs": a.Runs + 1, "updated_at": now(),
 	}
 	if next, err := a.NextRun(time.Now().UTC()); err == nil && !next.IsZero() {
-		fields["next_run_at"] = next.Format(time.RFC3339)
+		fields[dueField(a.Runner)] = next.Format(time.RFC3339)
 	}
 	if _, err := h.C.Patch(RefSchedules, a.ID, fields); err != nil {
 		return run, err
 	}
 	return run, nil
+}
+
+// writeScheduleRun creates a run's record, or brings it up to date.
+func (h *Hub) writeScheduleRun(run *ScheduleRun) error {
+	body, err := json.Marshal(run)
+	if err != nil {
+		return err
+	}
+	doc := map[string]any{
+		"schedule": run.Schedule, "schedule_id": run.ScheduleID, "status": run.Status,
+		"trigger": run.Trigger, "thread": run.Thread, "steps": run.Steps,
+		"tokens": run.Tokens, "duration_ms": run.Duration,
+		"started_at": run.Started, "state": string(body),
+	}
+	if run.ID != "" {
+		_, err := h.C.Patch(RefScheduleRuns, run.ID, doc)
+		return err
+	}
+	doc["created_at"] = now()
+	rec, err := h.C.Create(RefScheduleRuns, doc)
+	if err != nil {
+		return err
+	}
+	run.ID = rec.Str("id")
+	return nil
 }
 
 // WriteScratchpad replaces an agent's carried note, truncating at the cap.

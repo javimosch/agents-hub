@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -57,8 +56,22 @@ func scheduleCreate(fl *flags) {
 	if err := hub.ValidateAt(fl.str("at")); err != nil {
 		out.Fail(out.InvalidValue, "invalid_value", err.Error())
 	}
+	if tz := fl.str("tz"); tz != "" {
+		if _, err := time.LoadLocation(tz); err != nil {
+			out.Fail(out.InvalidValue, "invalid_value",
+				"unknown time zone "+tz+": use an IANA name like Europe/Paris")
+		}
+	}
+	var inputs map[string]string
+	if given := inputPairs(fl); len(given) > 0 {
+		if fl.str("flow") == "" {
+			out.Fail(out.ValidationError, "validation_error", "--input is for flow schedules; give --flow")
+		}
+		inputs = given
+	}
 	a, err := h.CreateSchedule(hub.Schedule{
 		Name: fl.str("name"), Agent: fl.str("agent"), Prompt: fl.str("prompt"),
+		Flow: fl.str("flow"), Inputs: inputs, Runner: fl.str("runner"), TZ: fl.str("tz"),
 		EverySecs: every, At: fl.str("at"),
 		Tools:         splitList(fl.str("tools")),
 		Skills:        splitList(fl.str("skills")),
@@ -102,15 +115,7 @@ func scheduleDelete(fl *flags) {
 func scheduleEnable(fl *flags, on bool) {
 	h, _ := hubFor(fl)
 	a := resolveSchedule(h, scheduleRef(fl))
-	fields := map[string]any{"enabled": on}
-	// Re-arming a disabled agent computes a fresh due time, so it does not
-	// fire immediately for every slot it slept through.
-	if on {
-		if next, err := a.NextRun(time.Now().UTC()); err == nil && !next.IsZero() {
-			fields["next_run_at"] = next.Format(time.RFC3339)
-		}
-	}
-	updated, err := h.UpdateSchedule(a.ID, fields)
+	updated, err := h.SetScheduleEnabled(a, on, time.Now().UTC())
 	if err != nil {
 		fail(err, "update schedule")
 	}
@@ -118,106 +123,18 @@ func scheduleEnable(fl *flags, on bool) {
 }
 
 func scheduleDue(fl *flags) {
-	h, _ := hubFor(fl)
+	h, cfg := hubFor(fl)
 	due, err := h.DueSchedules(time.Now().UTC())
 	if err != nil {
 		fail(err, "list due schedules")
 	}
 	names := make([]string, 0, len(due))
 	for _, a := range due {
-		names = append(names, a.Name)
-	}
-	out.Data(map[string]any{"count": len(due), "due": names, "at": time.Now().UTC().Format(time.RFC3339)})
-}
-
-// scheduleTick runs everything that is due. This is what a timer calls: one
-// entry point, however many agents, and no daemon holding state between them.
-func scheduleTick(fl *flags) {
-	h, cfg := hubFor(fl)
-	// Jobs first: a supervisor that died leaves a record saying "running"
-	// forever, and a tick is the only thing that comes round regularly enough
-	// to notice.
-	if reaped, rerr := h.ReapJobs(time.Minute); rerr == nil && reaped > 0 {
-		out.Log("marked %d job(s) failed whose supervisor had gone", reaped)
-	}
-
-	due, err := h.DueSchedules(time.Now().UTC())
-	if err != nil {
-		fail(err, "list due schedules")
-	}
-	results := []map[string]any{}
-	failed, skipped := 0, 0
-	owner := hub.Owner()
-	for _, a := range due {
-		// One run at a time per schedule. A five-minute timer and a
-		// four-minute agent overlap on the fifth minute otherwise, and the
-		// two runs would race on the same scratchpad.
-		lease, lerr := h.AcquireLease(a.ID, owner, time.Duration(fl.intVal("lease-ttl", 1800))*time.Second)
-		if lerr != nil {
-			fail(lerr, "take a lease on "+a.Name)
+		if a.RunsOn(cfg.Runner) {
+			names = append(names, a.Name)
 		}
-		if !lease.Held {
-			skipped++
-			results = append(results, map[string]any{
-				"schedule": a.Name, "status": "skipped",
-				"held_by": lease.HeldBy, "lease_expires": lease.Expires.UTC().Format(time.RFC3339),
-			})
-			continue
-		}
-		run := executeSchedule(h, cfg, fl, a, "schedule", &lease)
-		if rerr := h.ReleaseLease(a.ID, lease); rerr != nil {
-			out.Log("ran %s but could not release its lease: %v", a.Name, rerr)
-		}
-		if run.Status != "ok" {
-			failed++
-		}
-		results = append(results, map[string]any{
-			"schedule": a.Name, "status": run.Status, "run": run.ID,
-			"steps": run.Steps, "tokens": run.Tokens, "error": run.Error,
-		})
 	}
-	fields := map[string]any{"ran": len(results) - skipped, "failed": failed,
-		"skipped": skipped, "runs": results}
-	if failed > 0 {
-		// A timer that always exits 0 is a timer nobody looks at. One failed
-		// agent makes the whole tick visible in `systemctl --failed`, while
-		// the successful ones have already been recorded.
-		b, _ := json.Marshal(fields)
-		out.Fail(out.ExternalError, "schedule_run_failed",
-			pluralSchedules(failed)+" failed", string(b))
-	}
-	out.Data(fields)
-}
-
-func scheduleRunOne(fl *flags) {
-	h, cfg := hubFor(fl)
-	a := resolveSchedule(h, scheduleRef(fl))
-	// A manual run takes the same lease, so `schedule run` while a timer is
-	// mid-run waits its turn rather than doubling up.
-	lease, lerr := h.AcquireLease(a.ID, hub.Owner(), time.Duration(fl.intVal("lease-ttl", 1800))*time.Second)
-	if lerr != nil {
-		fail(lerr, "take a lease")
-	}
-	if !lease.Held {
-		out.Fail(out.Conflict, "already_running",
-			"schedule "+a.Name+" is already running, held by "+lease.HeldBy,
-			"wait for it, or `ahub schedule show "+a.Name+"` to see the lease")
-	}
-	run := executeSchedule(h, cfg, fl, a, "manual", &lease)
-	if rerr := h.ReleaseLease(a.ID, lease); rerr != nil {
-		out.Log("could not release the lease: %v", rerr)
-	}
-	fields := map[string]any{
-		"run": run.ID, "schedule": run.Schedule, "status": run.Status,
-		"steps": run.Steps, "tokens": run.Tokens, "thread": run.Thread,
-		"answer": run.Answer, "tool_runs": run.ToolRuns,
-		"scratchpad_written": run.Wrote, "duration_ms": run.Duration,
-	}
-	if run.Status != "ok" {
-		b, _ := json.Marshal(fields)
-		out.Fail(out.ExternalError, "schedule_run_failed", run.Error, string(b))
-	}
-	out.Data(fields)
+	out.Data(map[string]any{"count": len(names), "due": names, "at": time.Now().UTC().Format(time.RFC3339)})
 }
 
 // executeSchedule runs one schedule and records what happened. Nothing here

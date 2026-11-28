@@ -76,6 +76,9 @@ type Engine struct {
 	Ask      Asker
 	Script   Scripter
 	MaxSteps int
+	// BeforeStep is told the run, its cursor on the step about to happen. An
+	// error stops the run there: a step that cannot be recorded is not taken.
+	BeforeStep func(*Run) error
 }
 
 // NewRun starts a run with any inputs already supplied.
@@ -143,6 +146,12 @@ func (e *Engine) run(ctx context.Context, run *Run) {
 			run.Needs = &Need{Var: ask.Var, Prompt: ask.Prompt, Secret: true}
 			e.trace(run, run.Cursor, step.Type, "waiting for "+ask.Var+" again; secrets are not kept", 0)
 			return
+		}
+		if e.BeforeStep != nil {
+			if err := e.BeforeStep(run); err != nil {
+				e.fail(run, run.Cursor+": not run, because progress could not be recorded: "+err.Error())
+				return
+			}
 		}
 		run.Steps++
 		e.do(ctx, run, run.Cursor, step)

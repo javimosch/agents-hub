@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -25,17 +26,29 @@ const (
 // Knowledge that deserves to outlive the agent goes to memgraph through the
 // memory_save tool; the scratchpad is only "where I got to last time".
 type Schedule struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Agent  string `json:"agent"`
-	Prompt string `json:"prompt"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// A schedule runs an agent with a prompt, or a flow with inputs.
+	Flow   string            `json:"flow,omitempty"`
+	FlowID string            `json:"flow_id,omitempty"`
+	Inputs map[string]string `json:"inputs,omitempty"`
+	// Runner is the one machine that may run it. A flow schedule needs one.
+	Runner string `json:"runner,omitempty"`
+	// OpenRun is the run record of a flow run that has not finished.
+	OpenRun string `json:"open_run,omitempty"`
+	// Blocked is why it is held until somebody enables it again.
+	Blocked string `json:"blocked,omitempty"`
+	Agent   string `json:"agent"`
+	Prompt  string `json:"prompt"`
 
 	// Schedule. EverySecs and At are the whole vocabulary: anything more
 	// elaborate is a systemd timer calling `ahub schedule run <name>`, which is
 	// a scheduler that already exists and that nobody has to debug here.
 	EverySecs int    `json:"every_secs,omitempty"`
 	At        string `json:"at,omitempty"` // HH:MM, daily
-	Enabled   bool   `json:"enabled"`
+	// TZ is the IANA zone At is read in. Empty means UTC.
+	TZ      string `json:"tz,omitempty"`
+	Enabled bool   `json:"enabled"`
 
 	Tools         []string `json:"tools,omitempty"`
 	Skills        []string `json:"skills,omitempty"`
@@ -71,12 +84,28 @@ func scheduleFrom(r bkn.Record) Schedule {
 		TimeoutSecs:   int(r.Num("timeout_secs")),
 		Scratchpad:    r.Str("scratchpad"), ScratchpadAt: r.Str("scratchpad_at"),
 		LastRunAt: r.Str("last_run_at"), LastStatus: r.Str("last_status"),
-		NextRunAt: r.Str("next_run_at"), Runs: int(r.Num("runs")),
+		Runs:      int(r.Num("runs")),
 		CreatedAt: r.Str("created_at"), UpdatedAt: r.Str("updated_at"),
+		Flow: r.Str("flow"), FlowID: r.Str("flow_id"), Runner: r.Str("runner"),
+		TZ: r.Str("tz"), OpenRun: r.Str("open_run"), Blocked: r.Str("blocked"),
+	}
+	a.NextRunAt = r.Str(dueField(a.Runner))
+	if raw := r.Str("inputs"); raw != "" {
+		_ = json.Unmarshal([]byte(raw), &a.Inputs)
 	}
 	a.Tools = append(a.Tools, asList(r["tools"])...)
 	a.Skills = append(a.Skills, asList(r["skills"])...)
 	return a
+}
+
+// dueField is where a schedule's next due time is kept. A targeted schedule
+// keeps it apart: an ahub from before runners looks only at next_run_at, and
+// so cannot take a slot that is not its to run.
+func dueField(runner string) string {
+	if runner != "" {
+		return "due_at"
+	}
+	return "next_run_at"
 }
 
 // NextRun computes when an agent should run after a given moment.
@@ -93,11 +122,19 @@ func (a Schedule) NextRun(from time.Time) (time.Time, error) {
 		if err != nil {
 			return time.Time{}, err
 		}
-		next := time.Date(from.Year(), from.Month(), from.Day(), hh, mm, 0, 0, from.Location())
-		if !next.After(from) {
-			next = next.Add(24 * time.Hour)
+		loc := from.Location()
+		if a.TZ != "" {
+			if loc, err = time.LoadLocation(a.TZ); err != nil {
+				return time.Time{}, fmt.Errorf("unknown time zone %q: use an IANA name like Europe/Paris", a.TZ)
+			}
 		}
-		return next, nil
+		// Built from the calendar date each time: a day is not always 24h.
+		local := from.In(loc)
+		next := time.Date(local.Year(), local.Month(), local.Day(), hh, mm, 0, 0, loc)
+		if !next.After(from) {
+			next = time.Date(local.Year(), local.Month(), local.Day()+1, hh, mm, 0, 0, loc)
+		}
+		return next.UTC(), nil
 	}
 	// No schedule: the agent only ever runs when asked. That is a legitimate
 	// configuration -- a webhook or a human is the trigger -- so it is not an
@@ -134,10 +171,17 @@ func (h *Hub) CreateSchedule(a Schedule) (Schedule, error) {
 	if strings.TrimSpace(a.Name) == "" {
 		return Schedule{}, fmt.Errorf("name is required")
 	}
-	if strings.TrimSpace(a.Agent) == "" {
+	if a.TZ != "" && a.At == "" {
+		return Schedule{}, fmt.Errorf("--tz says which zone --at is in; give --at too")
+	}
+	if a.Flow != "" {
+		if err := h.checkFlowSchedule(&a); err != nil {
+			return Schedule{}, err
+		}
+	} else if strings.TrimSpace(a.Agent) == "" {
 		return Schedule{}, fmt.Errorf("agent is required")
 	}
-	if strings.TrimSpace(a.Prompt) == "" {
+	if a.Flow == "" && strings.TrimSpace(a.Prompt) == "" {
 		return Schedule{}, fmt.Errorf("prompt is required: an agent with nothing to do is a schedule that burns tokens")
 	}
 	if a.EverySecs > 0 && a.At != "" {
@@ -159,9 +203,17 @@ func (h *Hub) CreateSchedule(a Schedule) (Schedule, error) {
 		doc["at"] = a.At
 	}
 	if !next.IsZero() {
-		doc["next_run_at"] = next.Format(time.RFC3339)
+		doc[dueField(a.Runner)] = next.Format(time.RFC3339)
+	}
+	if len(a.Inputs) > 0 {
+		b, err := json.Marshal(a.Inputs)
+		if err != nil {
+			return Schedule{}, err
+		}
+		doc["inputs"] = string(b)
 	}
 	for k, v := range map[string]any{
+		"flow": a.Flow, "flow_id": a.FlowID, "runner": a.Runner, "tz": a.TZ,
 		"tools": a.Tools, "skills": a.Skills,
 		"memory_project": a.MemoryProject, "max_steps": a.MaxSteps,
 		"timeout_secs": a.TimeoutSecs,
@@ -241,7 +293,7 @@ func (h *Hub) DueSchedules(at time.Time) ([]Schedule, error) {
 	}
 	due := []Schedule{}
 	for _, a := range all {
-		if !a.Enabled || a.NextRunAt == "" {
+		if !a.Enabled || a.Blocked != "" || a.NextRunAt == "" {
 			continue
 		}
 		t, err := time.Parse(time.RFC3339, a.NextRunAt)

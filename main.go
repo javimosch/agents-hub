@@ -7,6 +7,8 @@
 package main
 
 import (
+	_ "time/tzdata" // zones work on a runner with no system zone files
+
 	"encoding/json"
 	"os"
 
@@ -213,6 +215,7 @@ func usage() {
   ahub flow list|show|rm|runs
 
   ahub schedule create --name <n> --agent <a> --prompt <p> [--every 6h|--at 03:20]
+  ahub schedule create --name <n> --flow <f> --runner <r> [--input k=v] [--at 12:00 --tz <zone>]
   ahub schedule run <name> | due | tick   tick runs everything due; a timer calls it
   ahub schedule list|show|rm|enable|disable|runs|scratchpad
 
