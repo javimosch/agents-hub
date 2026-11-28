@@ -35,6 +35,7 @@
     "ahub schedule create --name nightly --agent helper --prompt \"...\" --every 6h  # A standing instruction. --every <duration> or --at HH:MM; anything more elaborate is a systemd timer calling `ahub schedule run <name>`.",
     "ahub schedule tick  # Runs everything that is due. This is what a timer calls: one entry point, however many schedules, no daemon holding state between them.",
     "ahub eval validate --file quality.json  # Every regex compiles and every bound parses before a single token is spent finding out otherwise.",
+    "ahub schedule runs --run <id>  # One run in full: its answer, error and tool calls. A failed run keeps the calls it made.",
     "ahub eval run quality [--strict]  # Scores an agent, case by case, on stderr as it goes. Exits 0 however it scored; --strict exits 1 when assertions failed, for a pipeline or a schedule that should go red.",
     "ahub eval create --from-thread <id> --name <eval> --expect not_contains=probably  # Turns a bad run into a case. It must fail on that thread, or it is refused. Running it uses the thread's tools again.",
     "ahub eval compare <before> <after>  # The only question that matters after a change: what got fixed, what regressed, what still fails, and what it cost.",

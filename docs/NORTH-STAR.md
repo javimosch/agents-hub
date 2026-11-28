@@ -15,7 +15,7 @@ it is believed after being run against a real model.
 
 | Promise | Status | What holds | Known holes |
 |---|---|---|---|
-| **Fails loudly** | 🟡 | typed exit codes; `schedule tick` exits 105 if any run failed; flows never prompt; command timeouts hold for the whole process group | a flag value that is not a number is silently ignored |
+| **Fails loudly** | 🟡 | typed exit codes; `schedule tick` exits 105 if any run failed; flows never prompt; command timeouts hold for the whole process group | a flag value that is not a number is silently ignored; a scheduled run that hits its step limit without answering is recorded ok |
 | **Resumable record** | ✅ | question stored before the model call; full history is paged; replay answers any call a crash left open; one turn per thread; compaction keeps a call with its results; a failed scheduled run names its thread | none known |
 | **Inside budget** | 🟡 | checked before a turn; spend recorded however the turn ends, including compaction and eval judges | a failure to record spend is ignored |
 | **Only what you allowed** | 🟡 | allowlists live in the profile; argv, never a shell line; a model may only add arguments the operator listed; writes need `--allow-writes`; commands get a minimal environment plus the names you allow | no sandbox: a command can read what your user can |

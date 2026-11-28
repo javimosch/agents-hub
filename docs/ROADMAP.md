@@ -16,13 +16,13 @@ and nobody has reproduced it yet: reproduce it first, and drop it if you can't.
 
 | Item | Evidence |
 |---|---|
+| A scheduled run that hits its step limit without answering is recorded `ok` with an empty answer, so `schedule tick` exits 0 | reproduced |
 | A run that dies on another machine, or in another container, holds its thread or schedule for up to 30 minutes, and `schedule tick` reports it `skipped` with exit 0 | from reading |
 | A lease is renewed between model calls, so one step longer than 30 minutes loses it and ends the turn | from reading |
 | A job's PID is stored without a hostname, so stop and reap may act on the wrong machine | from reading |
 | Report a failure to record spend | from reading |
 | `schedule show`, `run` and others still take the schedule's name through `--agent`, a leftover that reads as an agent filter | from reading |
 | Flow and `cmd` output is capped only after it has all been captured in memory | from reading |
-| `schedule runs` leaves out the answer, error and tool calls, and no command shows one run | reproduced |
 | A flow value is put into a URL without escaping, so it can add query parameters | from reading |
 | A flag value that is not a number (`--limit abc`, `--daily-token-budget 5k`) is silently ignored; it should exit 85 | from reading |
 | Updates are not signed, and an older build counts as an update | from reading |

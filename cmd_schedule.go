@@ -285,6 +285,14 @@ func setUpSchedule(h *hub.Hub, cfg Config, fl *flags, a hub.Schedule, opts *hub.
 
 func scheduleRuns(fl *flags) {
 	h, _ := hubFor(fl)
+	if id := fl.str("run"); id != "" {
+		run, err := h.GetScheduleRun(id)
+		if err != nil {
+			fail(err, "load schedule run")
+		}
+		out.Data(map[string]any{"run": run})
+		return
+	}
 	list, err := h.ListScheduleRuns(fl.str("schedule"), fl.str("status"), fl.intVal("limit", 20))
 	if err != nil {
 		fail(err, "list schedule runs")

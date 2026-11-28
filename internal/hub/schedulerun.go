@@ -117,10 +117,18 @@ func (h *Hub) RunSchedule(ctx context.Context, opts RunScheduleOptions) (*Schedu
 		DailyBudget: opts.DailyBudget,
 		MaxSteps:    a.MaxSteps,
 		KeepAlive:   opts.KeepAlive,
-		// Kept from the start, so a run that fails still names its thread.
+		// Kept as it happens: a run that fails has no turn to take them from,
+		// and what it did before failing is what a reader needs.
 		OnEvent: func(e Event) {
-			if e.Type == "start" {
+			switch e.Type {
+			case "start":
 				run.Thread = e.Thread
+			case "tool_call":
+				run.ToolRuns = append(run.ToolRuns, ToolRun{Step: e.Step, Name: e.Name, Args: e.Args})
+			case "tool_result":
+				if n := len(run.ToolRuns); n > 0 {
+					run.ToolRuns[n-1].Chars, run.ToolRuns[n-1].Failed = e.Chars, e.Failed
+				}
 			}
 		},
 	})
@@ -205,12 +213,19 @@ func (h *Hub) ListScheduleRuns(schedule, status string, limit int) ([]map[string
 	}
 	out := make([]map[string]any, 0, len(recs))
 	for _, r := range recs {
-		out = append(out, map[string]any{
+		item := map[string]any{
 			"id": r.Str("id"), "schedule": r.Str("schedule"), "status": r.Str("status"),
 			"trigger": r.Str("trigger"), "thread": r.Str("thread"),
 			"steps": int(r.Num("steps")), "tokens": int(r.Num("tokens")),
 			"duration_ms": int(r.Num("duration_ms")), "started_at": r.Str("started_at"),
-		})
+		}
+		var state struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal([]byte(r.Str("state")), &state) == nil && state.Error != "" {
+			item["error"] = state.Error
+		}
+		out = append(out, item)
 	}
 	return out, nil
 }
@@ -249,4 +264,19 @@ func (h *Hub) ScratchpadTool(a Schedule, wrote *bool) Tool {
 			return fmt.Sprintf("Noted (%d characters kept for next run).", kept), nil
 		},
 	}
+}
+
+// GetScheduleRun reads one run in full: the listing leaves out what it said
+// and did.
+func (h *Hub) GetScheduleRun(id string) (*ScheduleRun, error) {
+	rec, err := h.C.Get(RefScheduleRuns, id)
+	if err != nil {
+		return nil, err
+	}
+	var run ScheduleRun
+	if err := json.Unmarshal([]byte(rec.Str("state")), &run); err != nil {
+		return nil, fmt.Errorf("stored schedule run %s is not readable: %w", id, err)
+	}
+	run.ID = rec.Str("id")
+	return &run, nil
 }
