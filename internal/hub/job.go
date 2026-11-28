@@ -199,11 +199,11 @@ func (h *Hub) Spawn(j Job) (Job, error) {
 		return j, err
 	}
 	j.PID = cmd.Process.Pid
-	// Released rather than waited on: this process is about to exit, and the
-	// supervisor is deliberately not its problem any more.
-	if err := cmd.Process.Release(); err != nil {
-		return j, err
-	}
+	// Waited on only until it holds the job's lock, so that a `job stop` sent
+	// the moment this returns can find it. After that it is on its own.
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	awaitSupervisor(j.ID, exited)
 	return j, h.UpdateJob(j.ID, map[string]any{"pid": j.PID})
 }
 
@@ -276,22 +276,6 @@ func TailOf(path string) (tail string, truncated bool, err error) {
 		return string(data[len(data)-MaxTail:]), true, nil
 	}
 	return string(data), false, nil
-}
-
-// StopJob signals a running job.
-func (h *Hub) StopJob(j Job) error {
-	if j.Done() {
-		return nil
-	}
-	if j.PID > 0 {
-		// The negative pid signals the whole process group, which is what
-		// Setsid created: killing only the supervisor would orphan the
-		// command it is waiting on.
-		_ = syscall.Kill(-j.PID, syscall.SIGTERM)
-	}
-	return h.UpdateJob(j.ID, map[string]any{
-		"status": JobStopped, "finished_at": now(),
-	})
 }
 
 // WaitJob polls until the job finishes or the deadline passes.

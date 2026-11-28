@@ -421,7 +421,7 @@ Everything here exists because of a run nobody is watching:
 ```sh
 ahub spend                        # what today cost, against the allowance
 ahub job prune                    # finished jobs and their output, gone after 14 days
-ahub job reap                     # jobs whose supervisor died stop saying "running"
+ahub job reap                     # this machine's jobs whose supervisor died stop saying "running"
 ahub config set --daily-token-budget 200000
 ```
 
@@ -440,7 +440,7 @@ ahub config set --daily-token-budget 200000
 - **A daily token ceiling**, checked *before* a turn — a budget enforced
   afterwards is a report. Counted atomically in bkn with `$inc`, so two
   machines spending at once can't lose an increment. Refuses with exit 95.
-- **Jobs are reaped and pruned.** A tick marks jobs whose supervisor is gone;
+- **Jobs are reaped and pruned.** A tick marks this machine's jobs whose supervisor is gone;
   `job prune` clears finished ones and their output after `job_retention_days`.
 - **A flow has its own deadline** as well as a per-step one, and the error names
   which clock ran out.
@@ -549,6 +549,23 @@ The exit code survives because the process ahub spawns is **ahub itself**,
 supervising the command and writing the result back to bkn. Spawning the
 command directly would leave nobody to reap it once the turn exits — and a job
 whose result nobody recorded is just a process.
+
+**Stopping works only where the job runs.** Job records are shared through bkn,
+so the PID in a record is never signalled. The supervisor holds a lock on a file
+beside the profile, and the kernel tells `job stop` which process that is.
+
+| `job stop` finds | Result |
+|---|---|
+| The supervisor, running here | signals it, waits for it to exit, reports `stopped` |
+| It ran here and its supervisor is gone | records the job as `failed`, signals nothing |
+| No lock here: another machine or profile | exit 95 `job_unverified`, nothing changed |
+| Signalled, still running after 5s | exit 95 `job_still_running`, the job stays `running` |
+
+`stopped` means the command ahub started has ended. A process it left behind
+that ignores `SIGTERM` can outlive it. A job started by an older ahub has no
+lock, so stop it with that version before upgrading. `job reap` follows the same
+rule, so it leaves other machines' jobs alone; if a machine is gone for good,
+its jobs stay `running`.
 
 ## Compaction: threads that stop fitting
 

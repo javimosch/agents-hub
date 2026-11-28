@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/javimosch/agents-hub/internal/flow"
@@ -118,9 +121,24 @@ func jobStop(fl *flags) {
 	h, _ := hubFor(fl)
 	j := resolveJob(h, fl)
 	if err := h.StopJob(j); err != nil {
-		fail(err, "stop job")
+		failStop(err, j.ID)
 	}
 	out.Data(map[string]any{"job": j.ID, "stopped": true})
+}
+
+// failStop keeps "nothing was signalled" and "signalled, still running" apart
+// from a backend failure: the caller's next move differs for each.
+func failStop(err error, id string) {
+	var unverified *hub.JobUnverifiedError
+	var running *hub.JobStillRunningError
+	switch {
+	case errors.As(err, &unverified):
+		out.Fail(out.Conflict, "job_unverified", err.Error(),
+			"run `ahub job stop` on the machine and profile that started the job")
+	case errors.As(err, &running):
+		out.Fail(out.Conflict, "job_still_running", err.Error(), "ahub job wait "+id)
+	}
+	fail(err, "stop job")
 }
 
 // jobStart launches a job from the command line, using the same allowlist the
@@ -148,11 +166,15 @@ func jobStart(fl *flags) {
 // captures its output, and writes the result back. It is hidden from the
 // catalog because nothing should call it but Spawn.
 func jobExec(fl *flags) {
-	h, cfg := hubFor(fl)
 	id := fl.arg(1)
 	if id == "" {
 		out.Fail(out.ValidationError, "validation_error", "job _exec needs a job id")
 	}
+	// First, because `job stop` and `job reap` know this process by its lock.
+	if err := hub.HoldJob(id); err != nil {
+		out.Fail(out.Conflict, "job_unverified", err.Error())
+	}
+	h, cfg := hubFor(fl)
 	j, err := h.GetJob(id)
 	if err != nil {
 		fail(err, "load job")
@@ -161,30 +183,35 @@ func jobExec(fl *flags) {
 	// record has been out of this process's hands since it was written.
 	argv, bin, perr := hub.ResolveJobCommand(cfg.toolPolicy(), j)
 	if perr != nil {
-		finishJob(h, j, 0, perr)
+		finishJob(h, j, hub.JobFailed, 0, perr)
 		return
 	}
 
 	f, err := os.OpenFile(j.Output, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
-		finishJob(h, j, 0, err)
+		finishJob(h, j, hub.JobFailed, 0, err)
 		return
 	}
 	defer f.Close()
 
 	timeout := time.Duration(fl.intVal("timeout", cfg.JobTimeoutSecs)) * time.Second
+	// `job stop` signals this process, which passes it to the command and then
+	// repeats it to itself. Listening here keeps the supervisor, and so the
+	// lock, alive until the command has really ended.
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM)
 	res, runErr := flow.RunCmdTo(context.Background(),
 		flow.Limits{Commands: []string{bin}, Timeout: timeout, Env: cfg.AllowEnv}, bin, argv, f)
-	if runErr != nil {
-		finishJob(h, j, 0, runErr)
+	if len(stop) > 0 {
+		finishJob(h, j, hub.JobStopped, res, runErr)
 		return
 	}
-	finishJob(h, j, res, nil)
+	finishJob(h, j, hub.JobExited, res, runErr)
 }
 
-func finishJob(h *hub.Hub, j hub.Job, exitCode int, err error) {
+func finishJob(h *hub.Hub, j hub.Job, status string, exitCode int, err error) {
 	fields := map[string]any{
-		"status": hub.JobExited, "exit_code": exitCode, "finished_at": nowRFC(),
+		"status": status, "exit_code": exitCode, "finished_at": nowRFC(),
 	}
 	if st, serr := os.Stat(j.Output); serr == nil {
 		fields["bytes"] = st.Size()
@@ -196,7 +223,9 @@ func finishJob(h *hub.Hub, j hub.Job, exitCode int, err error) {
 		fields["output_truncated"] = truncated
 	}
 	if err != nil {
-		fields["status"] = hub.JobFailed
+		if status != hub.JobStopped {
+			fields["status"] = hub.JobFailed
+		}
 		fields["error"] = err.Error()
 	}
 	if uerr := h.UpdateJob(j.ID, fields); uerr != nil {

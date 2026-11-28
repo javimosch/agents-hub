@@ -18,7 +18,8 @@ and nobody has reproduced it yet: reproduce it first, and drop it if you can't.
 |---|---|
 | A run that dies on another machine, or in another container, holds its thread or schedule for up to 30 minutes, and `schedule tick` reports it `skipped` with exit 0 | from reading |
 | A lease is renewed between model calls, so one step longer than 30 minutes loses it and ends the turn | from reading |
-| A job's PID is stored without a hostname, so stop and reap may act on the wrong machine | from reading |
+| A job whose machine is gone for good stays `running`: only the machine that ran it may settle it | from reading |
+| A stopped job can leave behind a process that ignores `SIGTERM` after its parent command has exited | from reading |
 | Report a failure to record spend | from reading |
 | `schedule show`, `run` and others still take the schedule's name through `--agent`, a leftover that reads as an agent filter | from reading |
 | Flow and `cmd` output is capped only after it has all been captured in memory | from reading |

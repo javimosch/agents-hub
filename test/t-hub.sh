@@ -703,7 +703,34 @@ TREE="$(a job start --command 'sh -c' --args 'sleep 6171 & wait' | j job.id)"
 chk "a job's grandchild starts"       "alive"   "$(settle 6171 alive)"
 a job stop "$TREE" >/dev/null
 chk "stopping the job takes it too"   "gone"    "$(settle 6171 gone)"
+# A command that ignores the signal is still running, and stop has to say so.
+STUB="$(a job start --command 'sh -c' --args 'trap "" TERM; sleep 6175' | j job.id)"
+chk "a stubborn job starts"               "alive"   "$(settle 6175 alive)"
+chk "stop does not claim to have stopped it" "95"   "$(code job stop "$STUB")"
+chk "it says the job still runs"          "job_still_running" "$(err_type)"
+chk "the record still says running"       "running" "$(a job show "$STUB" | j job.status)"
+pkill -KILL -fx "sleep 6175"
+chk "once it ends it reads as stopped"    "stopped" "$(a job wait "$STUB" --timeout 20 | j status)"
+chk "stop right after start works"        "True"    "$(a job stop "$(a job start --command sleep --args 6173 | j job.id)" | j stopped)"
+chk "and leaves nothing running"          "gone"    "$(settle 6173 gone)"
 a config set --deny-tool-cmd 'sh -c' >/dev/null
+
+# Records are shared between machines, so a pid in one is never signalled. The
+# bystander leads its own group: a wrong signal can reach nothing else.
+setsid sleep 6174 &
+chk "a bystander is running"              "alive"   "$(settle 6174 alive)"
+BY="$(pgrep -fx 'sleep 6174')"
+FJ="$(curl -s -X POST -H "Authorization: Bearer $(python3 -c "
+import json,sys;print(json.load(open('$AHUB_CONFIG'))['profiles']['default']['token'])")" \
+  -H 'Content-Type: application/json' \
+  -d '{"command":"seq","status":"running","pid":'"${BY:-999999999}"',"started_at":"2020-01-01T00:00:00Z","created_at":"2020-01-01T00:00:00Z"}' \
+  "$B/v1/store/hub/jobs" | j record.id)"
+chk "stop refuses a job it did not run"   "95"      "$(code job stop "$FJ")"
+chk "and says why"                        "job_unverified" "$(err_type)"
+chk "the process it named is left alone"  "alive"   "$(alive 6174)"
+chk "reap leaves another machine's job"   "0"       "$(a job reap | j reaped)"
+chk "which stays running"                 "running" "$(a job show "$FJ" | j job.status)"
+pkill -fx "sleep 6174"
 
 # The model-facing verbs.
 tool_mode '{"tool":"job_start","args":"{\"command\":\"seq\",\"args\":[\"2\"]}"}'

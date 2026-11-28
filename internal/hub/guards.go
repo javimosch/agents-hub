@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -112,15 +111,6 @@ func (h *Hub) CheckBudget(limit int) error {
 
 // --- reaping --------------------------------------------------------------
 
-// alive reports whether a pid is still running. Signal 0 asks the kernel
-// without touching the process.
-func alive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	return syscall.Kill(pid, 0) == nil
-}
-
 // ReapJobs marks jobs whose supervisor is gone.
 //
 // Two cases, and both leave a record that says "running" forever otherwise:
@@ -150,12 +140,20 @@ func (h *Hub) ReapJobs(grace time.Duration) (int, error) {
 				"error": "never started: the process that recorded it did not survive to spawn it",
 			})
 			reaped++
-		case !alive(j.PID) && !young:
-			_ = h.UpdateJob(j.ID, map[string]any{
-				"status": JobFailed, "finished_at": now(),
-				"error": fmt.Sprintf("supervisor %d is gone and recorded no result", j.PID),
-			})
-			reaped++
+		case young:
+			continue
+		default:
+			// The record's pid says nothing here: it may be another machine's.
+			if state, _, _ := supervisorOf(j.ID); state != supervisorGone {
+				continue
+			}
+			// Read again first: it may have finished since it was listed.
+			if err := h.settleJob(j.ID, map[string]any{
+				"status": JobFailed,
+				"error":  fmt.Sprintf("supervisor %d is gone and recorded no result", j.PID),
+			}); err == nil {
+				reaped++
+			}
 		}
 	}
 	return reaped, nil
@@ -196,6 +194,7 @@ func (h *Hub) PruneJobs(olderThan time.Duration, dryRun bool) (jobs int, bytes i
 		if j.Output != "" {
 			_ = os.Remove(j.Output)
 			_ = os.Remove(strings.TrimSuffix(j.Output, ".out") + ".log")
+			_ = os.Remove(strings.TrimSuffix(j.Output, ".out") + ".lock")
 		}
 		if derr := h.C.Delete(RefJobs, j.ID); derr != nil {
 			return jobs, bytes, derr
