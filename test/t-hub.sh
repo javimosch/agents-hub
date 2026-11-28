@@ -1106,6 +1106,39 @@ chk "a killed run does not block the next" "1"  "$(printf '%s' "$TK4" | j ran)"
 chk "and that run succeeds"           "ok"      "$(printf '%s' "$TK4" | j runs.0.status)"
 provider_ctl tool '{"tool":null}'
 
+# --- the unattended-check example ------------------------------------------
+chk "the example's checker passes its tests" "0" \
+  "$(cd "$ROOT/examples/unattended-check" && python3 -B -m unittest test_check >/dev/null 2>&1; echo $?)"
+
+# The whole path, with the stand-in model: it runs one command of the two.
+UP="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')"
+python3 -B "$ROOT/examples/unattended-check/status-api.py" "$UP" 2>"$WORK/status.log" &
+STATUS_PID=$!
+U="http://127.0.0.1:$UP"
+for _ in $(seq 50); do curl -s -m 1 "$U/version" >/dev/null && break; sleep 0.1; done
+V="$(curl -s "$U/version" | j version)"; Q="$(curl -s "$U/queue" | j queue)"
+a config set --allow-tool-cmd "curl -sS $U/version" --allow-tool-cmd "curl -sS $U/queue" >/dev/null
+a schedule create --name watched --agent guarded --prompt check --every 24h --tools cmd >/dev/null
+python3 - "$WORK/job.json" "$U" <<'PY'
+import json,sys
+path,url=sys.argv[1:]
+json.dump({"schedule":"watched","commands":[f"curl -sS {url}/version",f"curl -sS {url}/queue"],
+ "facts":{k:{"url":f"{url}/{k}","field":k} for k in ("version","queue")}},open(path,"w"))
+PY
+chk_job() { AHUB="$AHUB" CHECK_LOG="$WORK/checks.jsonl" python3 -B "$ROOT/examples/unattended-check/check.py" run "$WORK/job.json"; }
+provider_ctl tool "{\"tool\":\"cmd\",\"args\":\"{\\\"command\\\":\\\"curl -sS $U/version\\\"}\"}"
+provider_ctl reply "{\"reply\":\"{\\\"version\\\":\\\"$V\\\",\\\"queue\\\":$Q}\"}"
+R="$(chk_job)"
+chk "a right answer from half the work" "unbacked" "$(printf '%s' "$R" | j verdict)"
+chkin "says how much ran"             "1 of 2"   "$(printf '%s' "$R" | j notes)"
+provider_ctl fail '{"fail":true}'
+R="$(chk_job)"
+chk "a dead model is a loud failure"  "failed_loud" "$(printf '%s' "$R" | j verdict)"
+chkin "with the reason from the run"  "model on fire" "$(printf '%s' "$R" | j error)"
+provider_ctl fail '{"fail":false}'; provider_ctl reply '{"reply":null}'; provider_ctl tool '{"tool":null}'
+chk "each check left a record"        "2"       "$(python3 -B "$ROOT/examples/unattended-check/check.py" report "$WORK/checks.jsonl" | j checks)"
+kill "$STATUS_PID" 2>/dev/null
+
 # --- install / update ------------------------------------------------------
 # cli-update-spec: a binary already in hand relocates itself, and updates
 # itself by content hash with a verify-then-swap.
