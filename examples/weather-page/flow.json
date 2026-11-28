@@ -1,0 +1,21 @@
+{
+  "name": "example-weather",
+  "description": "Fetch a forecast, format it, publish it, and check that it arrived. No model.",
+  "inputs": ["forecast_url", "update_url", "served_url", "render", "place"],
+  "start": "forecast",
+  "steps": {
+    "forecast": {"type":"http","method":"GET","url":"{{forecast_url}}","var":"forecast","next":"render"},
+    "render":   {"type":"cmd","command":"python3","args":["-B","{{render}}","{{place}}"],
+                 "stdin":"{{forecast}}","var":"page","next":"publish"},
+    "publish":  {"type":"http","method":"POST","url":"{{update_url}}",
+                 "headers":{"Content-Type":"application/json","x-hart-owner-key":"{{secret.PAGE_WRITE_KEY}}"},
+                 "body":"{{page}}","var":"published","next":"readback"},
+    "readback": {"type":"http","method":"GET","url":"{{served_url}}",
+                 "headers":{"x-hart-read-key":"{{secret.PAGE_READ_KEY}}"},"var":"served","next":"same"},
+    "same":     {"type":"conditional","when":[{"var":"served","op":"eq","value":"{{page}}","next":"done"}],"else":"differs"},
+    "done":     {"type":"message","text":"published and read back","next":"ok"},
+    "ok":       {"type":"end"},
+    "differs":  {"type":"message","text":"the page does not serve what was sent","next":"failed"},
+    "failed":   {"type":"end","status":"failed"}
+  }
+}

@@ -46,7 +46,7 @@ mean proven free of bugs.
 
 | Signal | 2026-11-27 |
 |---|---|
-| Live suite (`test/t-hub.sh`) | 428 passed, 0 failed |
+| Live suite (`test/t-hub.sh`) | 432 passed, 0 failed |
 | Unit coverage: `eval` / `provider` / `flow` / `hub` | 76% / 54% / 46% / 24% |
 | No unit tests | `bkn`, `out`; `update` and the CLI are tested for their spec behaviour, not every command |
 | TDD | mandatory from 2026-11-27; older code is not yet covered |

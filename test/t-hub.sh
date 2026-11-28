@@ -1145,6 +1145,20 @@ provider_ctl fail '{"fail":false}'; provider_ctl reply '{"reply":null}'; provide
 chk "each check left a record"        "2"       "$(python3 -B "$ROOT/examples/unattended-check/check.py" report "$WORK/checks.jsonl" | j checks)"
 kill "$STATUS_PID" 2>/dev/null
 
+# --- the weather-page example ----------------------------------------------
+chk "its formatter passes its tests" "0" \
+  "$(cd "$ROOT/examples/weather-page" && python3 -B -m unittest test_render >/dev/null 2>&1; echo $?)"
+if command -v jq >/dev/null; then
+  WP="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')"
+  chk "the example runs against this build" "0" \
+    "$(AHUB="$AHUB" PORT="$WP" bash "$ROOT/examples/weather-page/run.sh" >"$WORK/weather.log" 2>&1; echo $?)"
+  chk "all three of its checks pass"   "3"  "$(grep -c '   ok:' "$WORK/weather.log")"
+  chk "and it can be run again"        "0" \
+    "$(AHUB="$AHUB" PORT="$WP" bash "$ROOT/examples/weather-page/run.sh" >"$WORK/weather2.log" 2>&1; echo $?)"
+else
+  echo "  skip weather-page example: needs jq"
+fi
+
 # --- install / update ------------------------------------------------------
 # cli-update-spec: a binary already in hand relocates itself, and updates
 # itself by content hash with a verify-then-swap.

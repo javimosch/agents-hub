@@ -22,6 +22,7 @@ and nobody has reproduced it yet: reproduce it first, and drop it if you can't.
 | Report a failure to record spend | from reading |
 | `schedule show`, `run` and others still take the schedule's name through `--agent`, a leftover that reads as an agent filter | from reading |
 | Flow and `cmd` output is capped only after it has all been captured in memory | from reading |
+| There is no way to remove a flow secret from a profile | reproduced |
 | A flow value is put into a URL without escaping, so it can add query parameters | from reading |
 | A flag value that is not a number (`--limit abc`, `--daily-token-budget 5k`) is silently ignored; it should exit 85 | from reading |
 | Updates are not signed, and an older build counts as an update | from reading |

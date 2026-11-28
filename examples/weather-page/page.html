@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Weather</title>
+<style>
+:root{--bg:#f3f6f9;--card:#fff;--ink:#16232e;--dim:#5b6b78;--line:#dde4ea;--warn:#8a4b00;--warnbg:#fff1d6}
+@media (prefers-color-scheme:dark){:root{--bg:#0f161c;--card:#18232c;--ink:#e8eef3;--dim:#9aabb8;--line:#2a3945;--warn:#ffd48a;--warnbg:#3a2a0d}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:24px 16px}
+h1{font-size:1.2rem;margin:0}
+.dim{color:var(--dim);font-size:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:16px}
+.temp{font-size:3.4rem;font-weight:650;line-height:1.1}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:8px 12px;margin-top:8px}
+.day{display:grid;grid-template-columns:6.5rem 1fr auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--line)}
+.day:first-child{border-top:0}
+.day b,.day span:first-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+.more{grid-column:2 / 4}
+</style>
+</head>
+<body>
+<main>
+<h1 id="place">Weather</h1>
+<div class="dim" id="updated">No data yet.</div>
+<div id="stale" class="warn" hidden></div>
+<section class="card"><div class="temp" id="temp"></div><div id="sky"></div><div class="dim" id="detail"></div></section>
+<section class="card" id="today" hidden><strong>Today</strong><div id="advice"></div><div class="dim" id="sun"></div></section>
+<section class="card" id="days" hidden></section>
+<p class="dim">Weather data by Open-Meteo.com (CC BY 4.0). Updated by an ahub flow; no AI model is used.</p>
+</main>
+<script>
+(function () {
+  var d = window.HART_DATA;
+  if (!d || !d.days) return;
+  function el(id) { return document.getElementById(id); }
+  function add(parent, tag, text, cls) {
+    var e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls;
+    parent.appendChild(e); return e;
+  }
+  el("place").textContent = d.place;
+  var when = new Date(d.updated_utc);
+  el("updated").textContent = "Updated " + when.toLocaleString("en-GB", {dateStyle: "full", timeStyle: "short"});
+  var hours = (Date.now() - when.getTime()) / 3600000;
+  if (hours > 26) { el("stale").hidden = false; el("stale").textContent = "Out of date: no update for " + Math.floor(hours) + " hours."; }
+  el("temp").textContent = d.now.temp + " °C";
+  el("sky").textContent = d.now.sky + ", feels like " + d.now.feels + " °C";
+  el("detail").textContent = "At " + d.read_local + ": wind " + d.now.wind + " km/h, gusts " + d.now.gust + " km/h, precipitation " + d.now.rain_mm + " mm";
+  el("today").hidden = false;
+  d.advice.forEach(function (a) { add(el("advice"), "div", a, "warn"); });
+  if (!d.advice.length) add(el("advice"), "div", "Nothing to watch out for.");
+  el("sun").textContent = "Sunrise " + d.days[0].sunrise + ", sunset " + d.days[0].sunset;
+  el("days").hidden = false;
+  d.days.forEach(function (x) {
+    var row = add(el("days"), "div", "", "day");
+    add(row, "span", new Date(x.date + "T12:00:00Z").toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"}));
+    add(row, "span", x.sky);
+    add(row, "b", x.min + " / " + x.max + " °C");
+    add(row, "span", x.rain_chance + " % precipitation, " + x.rain_mm + " mm, snow " + x.snow_cm + " cm, gusts " + x.gust + " km/h", "dim more");
+  });
+})();
+</script>
+</body>
+</html>

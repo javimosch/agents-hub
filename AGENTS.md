@@ -22,7 +22,8 @@ An experiment lives in `spikes/`, which git ignores: never commit or push it.
 Once it is validated (tests, and a run with a real model), write it up as a
 runnable, documented example in `examples/`, and commit that.
 Once the example is committed it replaces the spike: delete the spike, along with
-any timer, service or key it set up.
+any timer, service or key it set up. A job somebody now relies on is not spike
+scaffolding: leave it running, outside the repo, and delete only the spike.
 
 ## Layout
 
