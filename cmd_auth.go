@@ -127,6 +127,8 @@ func configCmd(fl *flags) {
 				"allow_cmds": cfg.AllowCmds, "allow_hosts": cfg.AllowHosts, "allow_env": cfg.AllowEnv,
 				"allow_tool_cmds": cfg.AllowToolCmds,
 				"allow_tool_args": cfg.AllowToolArgs,
+				"runner":          cfg.Runner, "allow_cmd_args": cfg.AllowCmdArgs,
+				"allow_cmd_stdin": cfg.AllowCmdStdin,
 				"model_limits":    cfg.ModelLimits, "compact_at": cfg.CompactAt,
 				"daily_token_budget": cfg.DailyTokenBudget,
 				"job_retention_days": cfg.JobRetentionDays,
@@ -264,8 +266,11 @@ func applyConfigSet(fl *flags, p *Config) (changed []string, asked bool) {
 	changed, asked = append(changed, named...), asked || envAsked
 	for _, c := range fl.list("deny-cmd") {
 		p.AllowCmds = without(p.AllowCmds, c)
+		forgetFlowRules(p, c)
 		changed = append(changed, "allow_cmds")
 	}
+	scheduled, scheduledAsked := applyFlowRules(fl, p)
+	changed, asked = append(changed, scheduled...), asked || scheduledAsked
 	for _, hst := range fl.list("deny-host") {
 		p.AllowHosts = without(p.AllowHosts, hst)
 		changed = append(changed, "allow_hosts")

@@ -201,13 +201,9 @@ func flowRun(fl *flags, resumeID string) {
 		Flow:     f,
 		Secrets:  cfg.Secrets,
 		MaxSteps: fl.intVal("max-steps", 0),
-		Limits: flow.Limits{
-			Env:      cfg.AllowEnv,
-			Commands: cfg.AllowCmds,
-			Hosts:    cfg.AllowHosts,
-			Timeout:  time.Duration(fl.intVal("step-timeout", 60)) * time.Second,
-		},
+		Limits:   cfg.flowLimits(false),
 	}
+	engine.Limits.Timeout = time.Duration(fl.intVal("step-timeout", 60)) * time.Second
 	// bkn is already reachable -- the flow itself came from there -- so the
 	// script bridge costs nothing to attach.
 	engine.Script = h.Scripter()

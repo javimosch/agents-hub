@@ -55,6 +55,13 @@ type Config struct {
 	// execution with extra steps.
 	AllowCmds  []string `json:"allow_cmds,omitempty"`
 	AllowHosts []string `json:"allow_hosts,omitempty"`
+	// Runner names this machine to schedules. A schedule that names a runner
+	// runs only where the profile carries that name.
+	Runner string `json:"runner,omitempty"`
+	// AllowCmdArgs and AllowCmdStdin apply to SCHEDULED flows only: per prefix
+	// in AllowCmds, what may follow it, and whether it may be sent stdin.
+	AllowCmdArgs  map[string][]string `json:"allow_cmd_args,omitempty"`
+	AllowCmdStdin []string            `json:"allow_cmd_stdin,omitempty"`
 	// AllowToolCmds is a SEPARATE list, and separate on purpose. A flow step
 	// runs argv a human wrote; the cmd tool runs argv a model wrote. So this
 	// list holds command PREFIXES ("gh pr list") rather than bare names: the
@@ -197,6 +204,13 @@ func envInt(key string, dst *int) {
 			*dst = n
 		}
 	}
+}
+
+// flowLimits is what a flow may reach. unattended is for a run nobody asked
+// for just now.
+func (c Config) flowLimits(unattended bool) flow.Limits {
+	return flow.Limits{Env: c.AllowEnv, Commands: c.AllowCmds, Hosts: c.AllowHosts,
+		Unattended: unattended, ArgRules: c.AllowCmdArgs, StdinCmds: c.AllowCmdStdin}
 }
 
 // toolPolicy is what this machine lets a model run.

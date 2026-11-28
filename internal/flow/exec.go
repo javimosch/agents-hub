@@ -115,10 +115,15 @@ func (l Limits) allowed(argv []string) error {
 // execution with extra steps.
 type Limits struct {
 	// Env names the variables a command may see beyond the basics.
-	Env      []string
-	Commands []string
-	Hosts    []string
-	Timeout  time.Duration
+	Env []string
+	// Unattended is set when nobody chose to run this flow just now: see
+	// unattended.go.
+	Unattended bool
+	ArgRules   map[string][]string
+	StdinCmds  []string
+	Commands   []string
+	Hosts      []string
+	Timeout    time.Duration
 }
 
 func (l Limits) timeout() time.Duration {
@@ -155,7 +160,11 @@ func RunCmd(ctx context.Context, lim Limits, command string, args []string, stdi
 
 // RunCmdIn runs a command in a given directory.
 func RunCmdIn(ctx context.Context, lim Limits, command string, args []string, stdin, dir string) (*Output, error) {
-	if err := lim.allowed(append([]string{command}, args...)); err != nil {
+	argv := append([]string{command}, args...)
+	if err := lim.allowed(argv); err != nil {
+		return nil, err
+	}
+	if err := lim.unattended(argv, stdin, dir); err != nil {
 		return nil, err
 	}
 	path, err := exec.LookPath(command)
