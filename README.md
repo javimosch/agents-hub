@@ -419,7 +419,7 @@ decision to prefer them over RAG.
 Everything here exists because of a run nobody is watching:
 
 ```sh
-ahub spend                        # what today cost, against the allowance
+ahub spend                        # what today cost, against the allowance (flow ask steps count)
 ahub job prune                    # finished jobs and their output, gone after 14 days
 ahub job reap                     # this machine's jobs whose supervisor died stop saying "running"
 ahub config set --daily-token-budget 200000
@@ -655,8 +655,9 @@ answer.
 
 ## Schedules: autonomous runs
 
-A flow is a path someone designed. A **schedule** lets an agent decide what to
-do, on a cadence, with nobody watching:
+A **schedule** runs something on a cadence, with nobody watching. This section
+is about agent schedules, which let an agent decide what to do; flows are
+[below](#scheduled-flows):
 
 ```sh
 ahub schedule create --name nightly --agent helper --every 6h \
@@ -687,22 +688,74 @@ cannot hide a broken agent — and a failed run still advances the schedule,
 because an agent that stopped rescheduling when it broke would go quiet exactly
 when you needed it to keep complaining.
 
-## Running a flow on a schedule
+## Scheduled flows
 
-A flow plus a systemd timer is the whole of autonomy — no daemon, no user in
-the loop:
+A schedule can run a flow instead of an agent. You create it from anywhere;
+**one named machine** runs it:
 
-```ini
-# /etc/systemd/system/ahub-bkn-backup.service
-[Service]
-Type=oneshot
-User=dk1
-ExecStart=/home/dk1/.local/bin/ahub flow run bkn-backup
+```sh
+# once, on the machine that will run flows
+ahub config set --runner dk1
+ahub config set --allow-cmd 'curl' --allow-cmd-arg 'curl -sf https://api.example.com/*'
+
+# from anywhere logged in to the same account
+ahub flow create --file daily-report.json
+ahub schedule create --name report --flow daily-report --input team=ops \
+  --runner dk1 --at 12:00 --tz Europe/Paris
 ```
 
-The flow exits non-zero when a step fails, so a bad run shows up in
-`systemctl list-units --failed` — and because every run is recorded in bkn,
-`ahub flow runs --flow bkn-backup` reads the history back from anywhere.
+The runner needs one timer, once, for every schedule:
+
+```ini
+# ahub-tick.service                    # ahub-tick.timer
+[Service]                              [Timer]
+Type=oneshot                           OnCalendar=minutely
+ExecStart=%h/.local/bin/ahub schedule tick
+                                       [Install]
+                                       WantedBy=timers.target
+```
+
+- **Only the runner takes it**, by `tick` or by hand (elsewhere: exit 95
+  `wrong_runner`). `--runner` is required for flows and optional for agents.
+  Versions up to 0.17.1 don't see the due time of a targeted schedule.
+- **`--at` is UTC unless `--tz` names a zone.** Each day is computed from the
+  calendar, so a clock change neither skips nor repeats a run.
+- **Nobody is there to answer.** Every value the flow collects must come as
+  `--input`. A flow that collects a secret can't be scheduled: use
+  `{{secret.NAME}}` from the runner's profile. Inputs are stored in bkn, so
+  never put a secret in one.
+- **The latest version of the flow runs.** It is checked again before each run.
+- **At most once per slot.** The slot is taken before the first step and
+  progress is saved before every step. A run that never reports becomes
+  `interrupted` at the next tick and is **not** run again: its last step may or
+  may not have happened. After a reboot, or a death on another machine, that can
+  take up to the lease's 30 minutes.
+- **Interrupted and paused runs hold the schedule.** `tick` exits 105
+  (`schedule_blocked`) until you look, then `ahub schedule enable <name>`. A run
+  that simply fails does not hold it.
+- **Results** are in `ahub schedule runs --run <id>`; its `flow_run` field names
+  the flow run, with the trace.
+
+### What a scheduled flow may run
+
+Whoever can write to the bkn account can change a scheduled flow, so a run
+nobody asked for has narrower command rules than `ahub flow run`:
+
+| | `flow run` | Scheduled |
+|---|---|---|
+| Arguments after an allowed prefix | any | only those matching `--allow-cmd-arg '<prefix> <pattern>'` |
+| `stdin` | yes | only for prefixes named by `--allow-cmd-stdin` |
+| `dir` | yes | refused |
+
+Patterns work as for the model's `cmd` tool: `*` never admits a flag. HTTP steps
+are limited by `--allow-host`. **This is not a sandbox**, and two things are not
+narrowed: a changed flow can put any of the runner's `{{secret.NAME}}` values
+wherever flows may use them, including messages stored in bkn, and `script`
+steps run under bkn's permissions. Give a runner its own system user and bkn
+account, and only the secrets its flows need.
+
+A systemd timer calling `ahub flow run <name>` still works, with the attended
+rules.
 
 A machine account needs a credential that outlives its tokens: bkn's refresh
 token is good for 30 days, so a timer running at least monthly never needs the
