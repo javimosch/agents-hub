@@ -1061,6 +1061,12 @@ chk "and is typed"                    "schedule_run_failed" "$(err_type)"
 chk "the failure is recorded"         "failed"  "$(a schedule runs --schedule broken | j runs.0.status)"
 chk "and it is still scheduled"       "True"    "$(a schedule show broken | python3 -c 'import json,sys;print(bool(json.load(sys.stdin)["schedule"]["next_run_at"]))')"
 
+# A run cut off at its step limit did not finish, and a timer must hear of it.
+a schedule create --name capped --agent guarded --prompt p --every 1h --tools memory_recall --max-steps 1 >/dev/null
+chk "a run stopped at the step limit fails" "105" "$(code schedule run capped)"
+chk "and is recorded as failed"       "failed"  "$(a schedule runs --schedule capped | j runs.0.status)"
+chkin "saying why"                    "step limit" "$(a schedule runs --schedule capped | j runs.0.error)"
+
 # --- a schedule that cannot start --------------------------------------------
 a schedule create --name cmdonly --agent guarded --prompt hi --every 1h --tools cmd >/dev/null
 a config set --allow-tool-cmd "echo hi" --daily-token-budget 0 >/dev/null

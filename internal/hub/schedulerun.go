@@ -141,6 +141,13 @@ func (h *Hub) RunSchedule(ctx context.Context, opts RunScheduleOptions) (*Schedu
 	run.Answer = turn.Reply.Content
 	run.Usage = turn.Usage
 	run.Tokens = turn.Usage.TotalTokens
+	// Stopped at the cap with calls left unrun, so the work did not finish. Any
+	// text that came with them is kept, but a schedule has only its status to
+	// say whether it did its job.
+	if turn.Finish == "max_steps" {
+		return h.finishScheduleRun(a, run, started, fmt.Errorf(
+			"stopped at the step limit (%d) before finishing; raise --max-steps, or resume the thread", turn.Steps))
+	}
 	return h.finishScheduleRun(a, run, started, nil)
 }
 

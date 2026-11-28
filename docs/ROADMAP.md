@@ -16,7 +16,6 @@ and nobody has reproduced it yet: reproduce it first, and drop it if you can't.
 
 | Item | Evidence |
 |---|---|
-| A scheduled run that hits its step limit without answering is recorded `ok` with an empty answer, so `schedule tick` exits 0 | reproduced |
 | A run that dies on another machine, or in another container, holds its thread or schedule for up to 30 minutes, and `schedule tick` reports it `skipped` with exit 0 | from reading |
 | A lease is renewed between model calls, so one step longer than 30 minutes loses it and ends the turn | from reading |
 | A job's PID is stored without a hostname, so stop and reap may act on the wrong machine | from reading |

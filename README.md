@@ -403,6 +403,9 @@ ahub job reap                     # jobs whose supervisor died stop saying "runn
 ahub config set --daily-token-budget 200000
 ```
 
+- **An unfinished run is a failed run.** One that stops at `--max-steps` is
+  recorded `failed`, even if it wrote some text, because calls were left unrun.
+  `schedule tick` then exits 105, and the run keeps what it did.
 - **One run at a time per schedule, and one turn per thread.** A tick takes a
   lease before running, so a 5-minute timer and a 4-minute agent can't overlap
   and race on the same scratchpad. A second `chat` on a busy thread exits 95
@@ -459,7 +462,7 @@ streamed; `ahub thread show` has it.
 go build -o bin/ahub . && bash test/t-hub.sh
 ```
 
-425 assertions against a throwaway bkn, a real HTTP provider that echoes its
+428 assertions against a throwaway bkn, a real HTTP provider that echoes its
 prompt back, and a stand-in memgraph. Nothing inside the binary under test is
 mocked, so history replay, the system prompt, the memory block and the skill
 block are each proved to reach the model rather than assumed — including one

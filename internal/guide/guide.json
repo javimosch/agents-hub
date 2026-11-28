@@ -203,6 +203,7 @@
     "An expired access token is refreshed and re-persisted automatically -- but only for a token that came from the profile. A token passed in by --token or AHUB_TOKEN is yours to manage.",
     "A tool failure is returned to the model as the tool's result, not raised. It can then try something else, and the failure is still visible in tool_runs[].failed.",
     "Running out of steps with no answer is exit 105 (max_steps_exhausted), not a successful empty answer. The thread is stored: resume it with --thread and a bigger --max-steps.",
+    "A scheduled run that stops at the step limit is failed even if it wrote something: calls were left unrun. `schedule tick` exits 105, and the run keeps the partial answer.",
     "memory_recall defaults its project to the agent's memory_project. Without that a model omits the project (it reads as context, not a parameter), every call fails, and it retries the same shape until the cap.",
     "Usage is summed across every step of the loop, not just the last call.",
     "A flow run that needs input exits 92 (needs_input) with the run id and the exact resume command. That is not a failure; a failed step is exit 105.",
