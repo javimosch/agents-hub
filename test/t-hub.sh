@@ -903,7 +903,15 @@ for i in 1 2 3 4 5 6 7 8; do a chat --agent guarded --message "more" >/dev/null 
 chk "past the ceiling a turn is refused" "95"   "$(code chat --agent guarded --message "one too many")"
 chk "and is typed"                    "budget_spent" "$(err_type)"
 chkin "and says how to raise it"      "--daily-token-budget" "$(errj error.suggestions.0)"
+# A flow's ask step is a model call like any other.
+printf '%s' '{"name":"askbudget","start":"q","steps":{"q":{"type":"ask","agent":"guarded","prompt":"hello","var":"r","next":"e"},"e":{"type":"end"}}}' >"$WORK/askbudget.json"
+a flow create --file "$WORK/askbudget.json" >/dev/null
+chk "a flow ask is refused once spent"    "105" "$(code flow run askbudget)"
+chkin "and says why"                      "token budget is spent" "$(errj error.message)"
 a config set --daily-token-budget 100000000 >/dev/null
+SP1="$(a spend | j tokens)"
+a flow run askbudget >/dev/null
+chk "and a flow ask is counted"           "True" "$(a spend | python3 -c "import json,sys;print(json.load(sys.stdin)['tokens'] > $SP1)")"
 
 # 5. a flow has a deadline of its own, and the right clock is named
 a config set --allow-cmd sleep >/dev/null

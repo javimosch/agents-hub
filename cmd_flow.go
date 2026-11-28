@@ -221,7 +221,7 @@ func flowRun(fl *flags, resumeID string) {
 		if perr != nil {
 			out.Fail(out.InvalidValue, "invalid_value", perr.Error())
 		}
-		engine.Ask = h.Asker(p, hub.ChatOptions{HistoryLimit: 100})
+		engine.Ask = h.Asker(p, askDefaults(cfg))
 	}
 
 	// A flow gets a deadline of its own. Step timeouts bound one command; a
@@ -308,6 +308,11 @@ func report(r *flow.Run) {
 			"ahub flow runs --status failed", string(b))
 	}
 	out.Data(fields)
+}
+
+// askDefaults is how every flow's ask step talks to a model.
+func askDefaults(cfg Config) hub.ChatOptions {
+	return hub.ChatOptions{HistoryLimit: 100, DailyBudget: cfg.DailyTokenBudget}
 }
 
 func usesAsk(f *flow.Flow) bool {
