@@ -22,7 +22,7 @@ cd examples/unattended-check && python3 -B -m unittest test_check
 
 `run.sh` starts a local service with random values, runs one agent that should
 come out `correct` and one that cannot reach a model (`failed_loud`), and then
-cleans up. It needs `ahub` newer than 0.15.0. The unit tests cover every verdict
+cleans up. It needs `ahub` 0.16.0 or later. The unit tests cover every verdict
 except `checker_error`; the repo's live suite also runs `check.py` end to end
 with a stand-in model.
 

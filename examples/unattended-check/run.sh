@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One unattended run, checked from outside. Needs a configured, logged-in ahub
-# (newer than 0.15.0), jq, curl, python3 and AHUB_MODEL. Costs tokens. It uses
+# (0.16.0 or later), jq, curl, python3 and AHUB_MODEL. Costs tokens. It uses
 # port 8766 and permits two curl commands on this profile while it runs.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/../lib.sh"
