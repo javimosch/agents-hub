@@ -21,6 +21,8 @@ the test doubles, and the hygiene rules.
 An experiment lives in `spikes/`, which git ignores: never commit or push it.
 Once it is validated (tests, and a run with a real model), write it up as a
 runnable, documented example in `examples/`, and commit that.
+Once the example is committed it replaces the spike: delete the spike, along with
+any timer, service or key it set up.
 
 ## Layout
 
