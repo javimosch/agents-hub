@@ -95,18 +95,6 @@ func (r Renderer) RenderAll(in []string) ([]string, error) {
 	return out, nil
 }
 
-// Redact replaces every secret value with a marker, for anything that gets
-// stored or printed. A run record is durable and readable; a credential that
-// reaches it is a credential that has leaked.
-func (r Renderer) Redact(s string) string {
-	for name, v := range r.Secrets {
-		if v != "" {
-			s = strings.ReplaceAll(s, v, "{{secret."+name+"}}")
-		}
-	}
-	return s
-}
-
 // hostOf returns a URL's host, or "" when it is templated or unparseable.
 func hostOf(raw string) string {
 	if strings.Contains(raw, "{{") {

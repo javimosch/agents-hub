@@ -321,7 +321,7 @@ chk "a turn without tools is one step" "1"      "$(a chat --agent helper --messa
 # The deterministic half. The claim being tested is not that flows work but
 # that they are free: a wizard that collects, branches and shells out must
 # report zero llm_calls and zero tokens.
-a config set --allow-cmd echo --allow-host 127.0.0.1 --secret TOK=hunter2 >/dev/null
+a config set --allow-cmd echo --allow-host "127.0.0.1:$BKN_PORT" --secret TOK=hunter2 >/dev/null
 
 cat > "$WORK/wizard.json" <<'FLOW'
 {
@@ -1306,6 +1306,25 @@ chk "which has its own error"             "schedule_blocked" "$(err_type)"
 chk "enable releases it"                  "" "$(a schedule enable napper | j schedule.blocked)"
 chk "without firing the missed slot"      "0" "$(code schedule tick)"
 a schedule rm napper >/dev/null
+
+# Secrets and destinations.
+printf '%s' '{"name":"leak","start":"m","steps":{"m":{"type":"message","text":"{{secret.TOK}}","next":"e"},"e":{"type":"end"}}}' >"$WORK/leak.json"
+chk "a secret cannot be put in a message"  "82" "$(code flow create --file "$WORK/leak.json")"
+chk "binding an unknown secret is refused" "85" "$(code config set --secret-host 'NOPE example.com')"
+printf '{"name":"carry","start":"a","steps":{"a":{"type":"http","url":"%s/_health","headers":{"X-K":"{{secret.TOK}}"},"var":"o","next":"e"},"e":{"type":"end"}}}' "$B" >"$WORK/carry.json"
+a flow create --file "$WORK/carry.json" >/dev/null
+chk "attended, an unbound secret is sent"  "0" "$(code flow run carry)"
+CS="$(a schedule create --name carrier --flow carry --runner box-a --every 1h | j schedule.id)"
+due_now "$CS"
+chk "scheduled, it is not"                 "105" "$(code schedule tick)"
+chkin "and says how to bind it"            "--secret-host" "$(a schedule runs --run "$(a schedule runs --schedule carrier --limit 1 | j runs.0.id)" | j run.error)"
+a config set --secret-host "TOK 127.0.0.1:$BKN_PORT" >/dev/null
+due_now "$CS"
+chk "bound, the schedule sends it"         "ok" "$(a schedule tick | j runs.0.status)"
+a config set --secret-host 'TOK example.com' --deny-secret-host "TOK 127.0.0.1:$BKN_PORT" >/dev/null
+chk "bound elsewhere, not even attended"   "105" "$(code flow run carry)"
+a config set --deny-secret-host 'TOK example.com' >/dev/null
+a schedule rm carrier >/dev/null
 
 # --- install / update ------------------------------------------------------
 # cli-update-spec: a binary already in hand relocates itself, and updates

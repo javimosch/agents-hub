@@ -74,6 +74,9 @@ type Config struct {
 	// AllowEnv names the environment variables a permitted command may see
 	// besides the basics. Names only: the values stay in the environment.
 	AllowEnv []string `json:"allow_env,omitempty"`
+	// SecretHosts lists, per secret, the only hosts a flow may send it to. A
+	// scheduled flow may send only secrets that have an entry here.
+	SecretHosts map[string][]string `json:"secret_hosts,omitempty"`
 	// Secrets are referenced from a flow as {{secret.NAME}} and never stored
 	// in one, so a definition can be shared without its credentials.
 	Secrets map[string]string `json:"secrets,omitempty"`
@@ -210,7 +213,7 @@ func envInt(key string, dst *int) {
 // for just now.
 func (c Config) flowLimits(unattended bool) flow.Limits {
 	return flow.Limits{Env: c.AllowEnv, Commands: c.AllowCmds, Hosts: c.AllowHosts,
-		Unattended: unattended, ArgRules: c.AllowCmdArgs, StdinCmds: c.AllowCmdStdin}
+		SecretHosts: c.SecretHosts, Unattended: unattended, ArgRules: c.AllowCmdArgs, StdinCmds: c.AllowCmdStdin}
 }
 
 // toolPolicy is what this machine lets a model run.

@@ -3,6 +3,7 @@ package flow
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 )
@@ -40,6 +41,9 @@ func mentionsVar(text, name string) bool {
 // checked by the validator and again by the engine: a stored definition is
 // data.
 func secretMisuse(s Step, secrets []string) error {
+	if err := profileSecretMisuse(s); err != nil {
+		return err
+	}
 	if s.Secret && s.Type != TypeCollect {
 		return fmt.Errorf("only collect_input can be secret")
 	}
@@ -59,6 +63,49 @@ func secretMisuse(s Step, secrets []string) error {
 		}
 	}
 	return nil
+}
+
+// profileSecretMisuse refuses {{secret.NAME}} in a field whose result is kept
+// in the run or sent to a model. Redacting it afterwards could not undo what a
+// model had already read.
+func profileSecretMisuse(s Step) error {
+	kept := []struct{ field, text string }{
+		{"value", s.Value}, {"text", s.Text}, {"prompt", s.Prompt}, {"input", s.Input},
+	}
+	for _, k := range kept {
+		for _, m := range varRe.FindAllStringSubmatch(k.text, -1) {
+			if strings.HasPrefix(m[1], "secret.") {
+				return fmt.Errorf("puts {{%s}} in %s, which is saved or shown to a model; it may go in an "+
+					"http url, header or body, a command, or a condition", m[1], k.field)
+			}
+		}
+	}
+	return nil
+}
+
+// shortest is the shortest profile secret that is looked for in output:
+// replacing every "1" would destroy the record and hide nothing.
+const shortest = 4
+
+// scrubber is everything to be removed from what this run keeps: the secret
+// inputs it holds, and the profile's secrets, however a service repeats them.
+func (e *Engine) scrubber(run *Run) scrubber {
+	sc := newScrubber(run, SecretVars(e.Flow))
+	for _, v := range e.Secrets {
+		if len(v) < shortest {
+			continue
+		}
+		sc = append(sc, v)
+		// As this engine writes it into a URL.
+		for _, form := range []string{url.QueryEscape(v), url.PathEscape(v)} {
+			if form != v {
+				sc = append(sc, form)
+			}
+		}
+	}
+	// Longest first, so that one secret inside another leaves no remainder.
+	slices.SortStableFunc(sc, func(a, b string) int { return len(b) - len(a) })
+	return sc
 }
 
 // missingSecret returns the step that collects a secret this step needs and the
@@ -157,8 +204,7 @@ func (sc scrubber) walk(v any) (any, bool) {
 
 // forget drops the secrets from a run that is about to be kept, and cleans
 // anything that still repeats them.
-func forget(run *Run, secrets []string) {
-	sc := newScrubber(run, secrets)
+func forget(run *Run, secrets []string, sc scrubber) {
 	for _, name := range secrets {
 		delete(run.Data, name)
 	}

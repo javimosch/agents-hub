@@ -7,9 +7,9 @@
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 if "$AHUB" flow show example-signup >/dev/null 2>&1; then die "a flow named example-signup already exists"; fi
-if ! listed allow_hosts 127.0.0.1; then
-  "$AHUB" config set --allow-host 127.0.0.1 >/dev/null
-  UNDO+=("$(printf '%q config set --deny-host 127.0.0.1' "$AHUB")")
+if ! listed allow_hosts 127.0.0.1:8765; then
+  "$AHUB" config set --allow-host 127.0.0.1:8765 >/dev/null
+  UNDO+=("$(printf '%q config set --deny-host 127.0.0.1:8765' "$AHUB")")
 fi
 
 python3 -B "$HERE/signup-api.py" 8765 "$WORK/seen" 2>"$WORK/api.log" &

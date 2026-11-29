@@ -121,9 +121,13 @@ type Limits struct {
 	Unattended bool
 	ArgRules   map[string][]string
 	StdinCmds  []string
-	Commands   []string
-	Hosts      []string
-	Timeout    time.Duration
+	// SecretHosts lists, per profile secret, the only hosts it may be sent to.
+	SecretHosts map[string][]string
+	// Carrying names the secrets in the request being made.
+	Carrying []string
+	Commands []string
+	Hosts    []string
+	Timeout  time.Duration
 }
 
 func (l Limits) timeout() time.Duration {
@@ -246,13 +250,8 @@ func RunHTTP(ctx context.Context, lim Limits, method, rawURL string, headers map
 	if method == "" {
 		method = http.MethodGet
 	}
-	host := hostOf(rawURL)
-	if host == "" {
-		return nil, fmt.Errorf("cannot determine the host of %q", rawURL)
-	}
-	if !contains(lim.Hosts, host) {
-		return nil, fmt.Errorf("host %q is not allowed here; add it with "+
-			"`ahub config set --allow-host %s`", host, host)
+	if err := lim.destination(rawURL); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, lim.timeout())
 	defer cancel()
@@ -281,8 +280,8 @@ func RunHTTP(ctx context.Context, lim Limits, method, rawURL string, headers map
 			if len(via) >= 5 {
 				return fmt.Errorf("too many redirects")
 			}
-			if !contains(lim.Hosts, r.URL.Hostname()) {
-				return fmt.Errorf("redirect to %q, which is not allowed", r.URL.Hostname())
+			if err := lim.destination(r.URL.String()); err != nil {
+				return fmt.Errorf("redirect refused: %w", err)
 			}
 			return nil
 		},

@@ -128,8 +128,8 @@ func configCmd(fl *flags) {
 				"allow_tool_cmds": cfg.AllowToolCmds,
 				"allow_tool_args": cfg.AllowToolArgs,
 				"runner":          cfg.Runner, "allow_cmd_args": cfg.AllowCmdArgs,
-				"allow_cmd_stdin": cfg.AllowCmdStdin,
-				"model_limits":    cfg.ModelLimits, "compact_at": cfg.CompactAt,
+				"allow_cmd_stdin": cfg.AllowCmdStdin, "secret_hosts": cfg.SecretHosts,
+				"model_limits": cfg.ModelLimits, "compact_at": cfg.CompactAt,
 				"daily_token_budget": cfg.DailyTokenBudget,
 				"job_retention_days": cfg.JobRetentionDays,
 				// Names only. A secret printed to stdout is a secret in every
@@ -244,6 +244,8 @@ func applyConfigSet(fl *flags, p *Config) (changed []string, asked bool) {
 		p.Secrets[k] = v
 		changed = append(changed, "secrets")
 	}
+	bound, boundAsked := applySecretHostRules(fl, p)
+	changed, asked = append(changed, bound...), asked || boundAsked
 	for _, c := range fl.list("allow-tool-cmd") {
 		// Re-adding something already permitted is a no-op that SUCCEEDS.
 		// Setup is meant to be re-runnable, and an agent repeating a step it

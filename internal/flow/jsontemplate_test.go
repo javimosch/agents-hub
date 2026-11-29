@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -24,7 +25,7 @@ func posted(t *testing.T, body string, headers, data map[string]string) ([]strin
 		"s": {Type: TypeHTTP, Method: "POST", URL: srv.URL, Headers: headers, Body: body, Next: "e"},
 		"e": {Type: TypeEnd},
 	}}
-	e := &Engine{Flow: f, Limits: Limits{Hosts: []string{"127.0.0.1"}},
+	e := &Engine{Flow: f, Limits: Limits{Hosts: []string{strings.TrimPrefix(srv.URL, "http://")}},
 		Secrets: map[string]string{"TOK": `se"cret`}}
 	run := NewRun(f, data)
 	e.Start(context.Background(), run)

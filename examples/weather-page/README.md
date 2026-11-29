@@ -52,7 +52,8 @@ Data updates make no versions. `page.html` builds the page with `textContent`, a
 ```sh
 ahub config set --allow-host api.open-meteo.com --allow-host hart.intrane.fr \
   --allow-cmd "python3 -B /path/to/render.py"
-ahub config set --secret PAGE_WRITE_KEY=<owner key> --secret PAGE_READ_KEY=<password>
+ahub config set --secret PAGE_WRITE_KEY=<owner key> --secret PAGE_READ_KEY=<password> \
+  --secret-host 'PAGE_WRITE_KEY hart.intrane.fr' --secret-host 'PAGE_READ_KEY hart.intrane.fr'
 ahub flow create --file examples/weather-page/flow.json
 ```
 

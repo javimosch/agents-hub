@@ -38,13 +38,13 @@ The stand-in writes the last request it got, password and all, to that file: use
 a made-up password. In another terminal:
 
 ```sh
-ahub config set --allow-host 127.0.0.1
+ahub config set --allow-host 127.0.0.1:8765
 ahub flow create --file examples/signup-flow.json
 ahub flow run example-signup -i
 ```
 
 Afterwards, `ahub flow rm example-signup` and
-`ahub config set --deny-host 127.0.0.1`.
+`ahub config set --deny-host 127.0.0.1:8765`.
 
 **What they touch.** Each removes the agent, schedule, flow, threads and eval it
 created when it ends. The scores of the eval runs stay as history, and tokens

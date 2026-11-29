@@ -119,7 +119,8 @@ func (e *Engine) run(ctx context.Context, run *Run) {
 	}
 	secrets := SecretVars(e.Flow)
 	// However the run stops, what is kept of it does not hold them.
-	defer forget(run, secrets)
+	// The scrubber is built when the run stops: it must hold what was typed.
+	defer func() { forget(run, secrets, e.scrubber(run)) }()
 	for run.Status == StatusRunning {
 		// Checked between steps rather than only inside one: a flow can be
 		// slow because of many quick steps as easily as one long one, and the
@@ -288,7 +289,7 @@ func (e *Engine) doIO(ctx context.Context, run *Run, name string, s Step, r Rend
 	} else {
 		var rawURL, body string
 		headers := map[string]string{}
-		if rawURL, err = r.Render(s.URL); err == nil {
+		if rawURL, err = r.RenderURL(s.URL); err == nil {
 			// The headers come first: they say what the body is.
 			for k, v := range s.Headers {
 				var hv string
@@ -306,19 +307,26 @@ func (e *Engine) doIO(ctx context.Context, run *Run, name string, s Step, r Rend
 			}
 		}
 		if err == nil {
-			out, err = RunHTTP(ctx, e.Limits, s.Method, rawURL, headers, body)
+			texts := []string{s.URL, s.Body}
+			for _, v := range s.Headers {
+				texts = append(texts, v)
+			}
+			lim := e.Limits
+			lim.Carrying = secretsIn(texts...)
+			out, err = RunHTTP(ctx, lim, s.Method, rawURL, headers, body)
 		}
 	}
 	if err != nil {
 		// A refused command, an unreachable host or an unset variable is a
 		// step that never ran; on_error still catches it, so a flow can
 		// handle a missing integration without stopping.
-		msg := newScrubber(run, SecretVars(e.Flow)).text(r.Redact(err.Error()))
+		msg := e.scrubber(run).text(err.Error())
 		e.trace(run, name, s.Type, msg, 0)
 		e.after(run, name, s, msg, -1)
 		return
 	}
-	sc := newScrubber(run, SecretVars(e.Flow))
+	// Cleaned as it arrives, before anything can read, save or send it.
+	sc := e.scrubber(run)
 	out.Text, out.Err = sc.text(out.Text), sc.text(out.Err)
 	if perr := ParseOutput(out, s.Parse); perr != nil {
 		e.trace(run, name, s.Type, perr.Error(), out.Code)
@@ -341,7 +349,7 @@ func (e *Engine) doIO(ctx context.Context, run *Run, name string, s Step, r Rend
 		// The exit code and stderr are variables too, because branching on a
 		// typed exit code is the point of running a cli-output-spec tool.
 		run.Data[s.Var+"_code"] = strconv.Itoa(out.Code)
-		run.Data[s.Var+"_err"] = r.Redact(out.Err)
+		run.Data[s.Var+"_err"] = out.Err
 	}
 	e.trace(run, name, s.Type, "", out.Code)
 	// What counts as failure differs by kind, and conflating them in one
@@ -353,7 +361,7 @@ func (e *Engine) doIO(ctx context.Context, run *Run, name string, s Step, r Rend
 		failed = out.Code >= 400
 	}
 	if failed {
-		e.after(run, name, s, r.Redact(out.Err), out.Code)
+		e.after(run, name, s, out.Err, out.Code)
 		return
 	}
 	e.goTo(run, s.Next)
@@ -394,8 +402,10 @@ func (e *Engine) doScript(ctx context.Context, run *Run, name string, s Step, r 
 		}
 	}
 	value, ok, err := e.Script(ctx, s.Script, input)
+	sc := e.scrubber(run)
+	value = sc.text(value)
 	if err != nil {
-		msg := r.Redact(err.Error())
+		msg := sc.text(err.Error())
 		e.trace(run, name, s.Type, msg, 0)
 		e.after(run, name, s, msg, -1)
 		return
@@ -447,11 +457,14 @@ func (e *Engine) doAsk(ctx context.Context, run *Run, name string, s Step, r Ren
 		return
 	}
 	text, thread, tokens, err := e.Ask(ctx, s.Agent, prompt, run.Thread)
+	sc := e.scrubber(run)
 	if err != nil {
-		e.trace(run, name, s.Type, err.Error(), 0)
-		e.after(run, name, s, err.Error(), 0)
+		msg := sc.text(err.Error())
+		e.trace(run, name, s.Type, msg, 0)
+		e.after(run, name, s, msg, 0)
 		return
 	}
+	text = sc.text(text)
 	run.Thread = thread
 	run.LLMCalls++
 	run.Tokens += tokens

@@ -172,22 +172,6 @@ func TestCmdPassesArgvNotAShellLine(t *testing.T) {
 	}
 }
 
-// A secret may be referenced by name but must never reach a stored run.
-func TestSecretsAreRedacted(t *testing.T) {
-	r := Renderer{Data: map[string]string{}, Secrets: map[string]string{"TOKEN": "hunter2"}}
-	got, err := r.Render("Bearer {{secret.TOKEN}}")
-	if err != nil || got != "Bearer hunter2" {
-		t.Fatalf("render: %q %v", got, err)
-	}
-	if red := r.Redact("failed with Bearer hunter2"); strings.Contains(red, "hunter2") {
-		t.Fatalf("secret survived redaction: %q", red)
-	}
-}
-
-// Numeric comparison reads the leading number, which is what lets the output
-// of `du -sb` ("1157660672\t/var/log/journal") be compared directly against a
-// budget. This is relied on by any flow that measures something, so it is
-// pinned here rather than left as an accident of the parser.
 func TestNumericCompareReadsLeadingNumber(t *testing.T) {
 	f := mustParse(t, `{"name":"n","start":"c","steps":{
 		"c":{"type":"conditional","when":[{"var":"used","op":"gt","value":"1000"}],"else":"small"},

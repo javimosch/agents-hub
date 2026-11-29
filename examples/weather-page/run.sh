@@ -10,9 +10,9 @@ PORT="${PORT:-8767}"
 URL="http://127.0.0.1:$PORT"
 RENDER="$HERE/render.py"
 if "$AHUB" flow show example-weather >/dev/null 2>&1; then die "a flow named example-weather already exists"; fi
-if ! listed allow_hosts 127.0.0.1; then
-  "$AHUB" config set --allow-host 127.0.0.1 >/dev/null
-  UNDO+=("$(printf '%q config set --deny-host 127.0.0.1' "$AHUB")")
+if ! listed allow_hosts "127.0.0.1:$PORT"; then
+  "$AHUB" config set --allow-host "127.0.0.1:$PORT" >/dev/null
+  UNDO+=("$(printf '%q config set --deny-host %q' "$AHUB" "127.0.0.1:$PORT")")
 fi
 if ! listed allow_cmds "python3 -B $RENDER"; then
   "$AHUB" config set --allow-cmd "python3 -B $RENDER" >/dev/null

@@ -15,6 +15,7 @@ package flow
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 )
@@ -333,9 +334,12 @@ func validateStep(name string, s Step, add func(string, string, bool), allowedCm
 			add(name, "http needs a url", true)
 		} else {
 			host := hostOf(s.URL)
+			if u, err := url.Parse(s.URL); err == nil && host != "" {
+				host = u.Host // with its port, which a rule must name
+			}
 			if host == "" {
 				add(name, "url is templated, so its host cannot be checked ahead of time", false)
-			} else if !contains(allowedHosts, host) {
+			} else if !HostAllowed(allowedHosts, s.URL) {
 				add(name, "host "+host+" is not allowed on this machine "+
 					"(ahub config set --allow-host "+host+")", false)
 			}

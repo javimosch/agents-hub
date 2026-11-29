@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -48,7 +49,16 @@ func secretFlow(url string, after map[string]Step) *Flow {
 	return &Flow{Name: "f", Start: "pw", Steps: steps}
 }
 
-var localhost = Limits{Hosts: []string{"127.0.0.1"}, Commands: []string{"cat", "echo"}}
+// allowing permits the test servers a flow names, each by its port.
+func allowing(f *Flow) Limits {
+	lim := Limits{Commands: []string{"cat", "echo"}}
+	for _, step := range f.Steps {
+		if u, err := url.Parse(step.URL); err == nil && u.Host != "" {
+			lim.Hosts = append(lim.Hosts, u.Host)
+		}
+	}
+	return lim
+}
 
 // mentions reports whether any form of the secret is anywhere in the run.
 func mentions(t *testing.T, run *Run) bool {
@@ -97,7 +107,7 @@ func TestASecretInputReachesTheServiceAndNothingElse(t *testing.T) {
 			var got []string
 			f := secretFlow(echo(t, status, &got), nil)
 			run := NewRun(f, map[string]string{"pw": awkward})
-			(&Engine{Flow: f, Limits: localhost}).Start(context.Background(), run)
+			(&Engine{Flow: f, Limits: allowing(f)}).Start(context.Background(), run)
 			var sent map[string]string
 			if len(got) != 1 || json.Unmarshal([]byte(got[0]), &sent) != nil || sent["pw"] != awkward {
 				t.Fatalf("the service got %q (%s)", got, run.Error)
@@ -122,7 +132,7 @@ func TestAnEchoIsRemovedBeforeTheNextStepSeesIt(t *testing.T) {
 	s := f.Steps["send"]
 	s.URL = echo(t, 200, nil)
 	f.Steps["send"] = s
-	e := &Engine{Flow: f, Limits: localhost,
+	e := &Engine{Flow: f, Limits: allowing(f),
 		Ask: func(_ context.Context, _, prompt, _ string) (string, string, int, error) {
 			asked = prompt
 			return "ok", "t", 1, nil
@@ -144,7 +154,7 @@ func TestASecretIsAskedForAgainAfterAnotherPause(t *testing.T) {
 		"pw":    {Type: TypeCollect, Var: "pw", Prompt: "Password?", Required: true, Secret: true, Next: "terms"},
 		"terms": {Type: TypeCollect, Var: "terms", Prompt: "Accept?", Required: true, Next: "send"},
 	})
-	e := &Engine{Flow: f, Limits: localhost}
+	e := &Engine{Flow: f, Limits: allowing(f)}
 	run := NewRun(f, nil)
 	e.Start(context.Background(), run)
 	if run.Needs == nil || !run.Needs.Secret || run.Needs.Var != "pw" {
@@ -184,12 +194,12 @@ func TestASecretMayOnlyGoWhereItIsNotKeptOrShown(t *testing.T) {
 				"pw":  {Type: TypeCollect, Var: "pw", Prompt: "Password?", Required: true, Secret: true, Next: "use"},
 				"use": step,
 			})
-			if !Fatal(Validate(f, localhost.Commands, localhost.Hosts)) {
+			if !Fatal(Validate(f, allowing(f).Commands, allowing(f).Hosts)) {
 				t.Error("validate accepted it")
 			}
 			// A stored definition is data: the engine checks again.
 			run := NewRun(f, map[string]string{"pw": awkward})
-			(&Engine{Flow: f, Limits: localhost}).Start(context.Background(), run)
+			(&Engine{Flow: f, Limits: allowing(f)}).Start(context.Background(), run)
 			if run.Status != StatusFailed || mentions(t, run) {
 				t.Errorf("status %s, mentions %v; want a failed run without it", run.Status, mentions(t, run))
 			}
@@ -204,11 +214,11 @@ func TestASecretMayGoInAHeaderACommandsStdinOrACondition(t *testing.T) {
 		"feed": {Type: TypeCmd, Command: "cat", Stdin: "{{pw}}", Var: "out", Next: "hdr"},
 		"hdr":  {Type: TypeHTTP, URL: echo(t, 200, nil), Headers: map[string]string{"X-K": "{{pw}}"}, Next: "end"},
 	})
-	if ps := Validate(f, localhost.Commands, localhost.Hosts); Fatal(ps) {
+	if ps := Validate(f, allowing(f).Commands, allowing(f).Hosts); Fatal(ps) {
 		t.Fatalf("validate refused it: %+v", ps)
 	}
 	run := NewRun(f, map[string]string{"pw": "Pl4nted-plain"})
-	(&Engine{Flow: f, Limits: localhost}).Start(context.Background(), run)
+	(&Engine{Flow: f, Limits: allowing(f)}).Start(context.Background(), run)
 	if run.Status != StatusCompleted || mentions(t, run) {
 		t.Errorf("status %s (%s), mentions %v", run.Status, run.Error, mentions(t, run))
 	}
