@@ -48,6 +48,8 @@ func (h *Hub) checkFlowSchedule(a *Schedule) error {
 type FlowScheduleOptions struct {
 	Schedule Schedule
 	Trigger  string
+	// Missed is how many later slots passed before this run started.
+	Missed int
 	// NewEngine builds the engine under this machine's rules.
 	NewEngine func(*flow.Flow) (*flow.Engine, error)
 	KeepAlive func() error
@@ -61,12 +63,16 @@ func (h *Hub) RunFlowSchedule(ctx context.Context, opts FlowScheduleOptions) (*S
 	a := opts.Schedule
 	started := time.Now().UTC()
 	run := &ScheduleRun{Schedule: a.Name, ScheduleID: a.ID, Flow: a.Flow, Trigger: opts.Trigger,
+		Missed:  opts.Missed,
 		Started: started.Format(time.RFC3339), Status: RunRunning}
 	if err := h.writeScheduleRun(run); err != nil {
 		return run, err
 	}
 	claim := map[string]any{"open_run": run.ID, "last_run_at": run.Started,
 		"last_status": RunRunning, "updated_at": now()}
+	if opts.Missed > 0 {
+		claim["missed_slots"] = a.MissedTotal + opts.Missed
+	}
 	if next, err := a.NextRun(time.Now().UTC()); err == nil && !next.IsZero() {
 		claim[dueField(a.Runner)] = next.Format(time.RFC3339)
 	}

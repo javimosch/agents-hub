@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"sync"
 	"time"
 
 	"github.com/javimosch/agents-hub/internal/flow"
@@ -14,13 +16,13 @@ import (
 
 // executeFlowSchedule runs a scheduled flow under this machine's unattended
 // rules. Like executeSchedule it must not exit: the caller holds the lease.
-func executeFlowSchedule(h *hub.Hub, cfg Config, fl *flags, a hub.Schedule, trigger string, lease *hub.Lease) (*hub.ScheduleRun, error) {
+func executeFlowSchedule(h *hub.Hub, cfg Config, fl *flags, a hub.Schedule, trigger string, missed int, lease *hub.Lease) (*hub.ScheduleRun, error) {
 	seconds := a.TimeoutSecs
 	if seconds <= 0 {
 		seconds = 1800
 	}
 	return h.RunFlowSchedule(context.Background(), hub.FlowScheduleOptions{
-		Schedule: a, Trigger: trigger, Timeout: time.Duration(seconds) * time.Second,
+		Schedule: a, Trigger: trigger, Missed: missed, Timeout: time.Duration(seconds) * time.Second,
 		KeepAlive: func() error { return h.RenewLease(lease) },
 		NewEngine: func(f *flow.Flow) (*flow.Engine, error) {
 			engine := &flow.Engine{Flow: f, Secrets: cfg.Secrets, MaxSteps: a.MaxSteps,
@@ -70,21 +72,30 @@ func underLease(h *hub.Hub, fl *flags, id string, work func(hub.Schedule, *hub.L
 	return work(a, &lease)
 }
 
-func execute(h *hub.Hub, cfg Config, fl *flags, a hub.Schedule, trigger string, lease *hub.Lease) outcome {
+func execute(h *hub.Hub, cfg Config, fl *flags, a hub.Schedule, trigger string, missed int, lease *hub.Lease) outcome {
 	if a.Flow == "" {
-		return outcome{run: executeSchedule(h, cfg, fl, a, trigger, lease)}
+		run, err := executeSchedule(h, cfg, fl, a, trigger, missed, lease)
+		return outcome{run: run, err: err}
 	}
 	// A flow schedule without a runner was not made by this version's create.
 	if a.Runner == "" {
 		return outcome{err: fmt.Errorf("flow schedule %s names no runner", a.Name)}
 	}
-	run, err := executeFlowSchedule(h, cfg, fl, a, trigger, lease)
+	run, err := executeFlowSchedule(h, cfg, fl, a, trigger, missed, lease)
 	return outcome{run: run, err: err}
 }
 
 // scheduleTick runs everything that is due here. This is what a timer calls:
 // one entry point, however many schedules, and no daemon holding state.
 func scheduleTick(fl *flags) {
+	parallel := 4
+	if v := fl.str("parallel"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 32 {
+			out.Fail(out.InvalidValue, "invalid_value", "--parallel takes a number from 1 to 32")
+		}
+		parallel = n
+	}
 	h, cfg := hubFor(fl)
 	// Jobs first: a supervisor that died leaves a record saying "running"
 	// forever, and a tick is the only thing that comes round regularly enough
@@ -98,7 +109,7 @@ func scheduleTick(fl *flags) {
 		fail(err, "list schedules")
 	}
 	results := []map[string]any{}
-	ran, failed, skipped := 0, 0, 0
+	ran, failed, skipped, missed := 0, 0, 0, 0
 	note := func(name string, o outcome) {
 		switch {
 		case o.held != nil:
@@ -110,11 +121,12 @@ func scheduleTick(fl *flags) {
 			results = append(results, map[string]any{"schedule": name, "status": "failed", "error": o.err.Error()})
 		case o.run != nil:
 			ran++
+			missed += o.run.Missed
 			if o.run.Status != "ok" {
 				failed++
 			}
 			results = append(results, map[string]any{"schedule": name, "status": o.run.Status,
-				"run": o.run.ID, "steps": o.run.Steps, "tokens": o.run.Tokens, "error": o.run.Error})
+				"run": o.run.ID, "missed_slots": o.run.Missed, "steps": o.run.Steps, "tokens": o.run.Tokens, "error": o.run.Error})
 		}
 	}
 
@@ -134,22 +146,42 @@ func scheduleTick(fl *flags) {
 		}
 	}
 
-	due, err := h.DueSchedules(time.Now().UTC())
-	if err != nil {
-		fail(err, "list due schedules")
-	}
-	elsewhere := 0
-	for _, a := range due {
-		if !a.RunsOn(cfg.Runner) {
-			elsewhere++
-			continue
+	elsewhere := map[string]bool{}
+	names := map[string]string{}
+	var mu sync.Mutex // guards what the runs report into
+	list := func() ([]string, error) {
+		due, err := h.DueSchedules(time.Now().UTC())
+		if err != nil {
+			return nil, err
 		}
-		note(a.Name, underLease(h, fl, a.ID, func(now hub.Schedule, lease *hub.Lease) outcome {
-			if !isDue(now, time.Now().UTC()) || now.OpenRun != "" {
+		mu.Lock()
+		defer mu.Unlock()
+		ids := []string{}
+		for _, a := range due {
+			if !a.RunsOn(cfg.Runner) {
+				elsewhere[a.ID] = true
+				continue
+			}
+			ids, names[a.ID] = append(ids, a.ID), a.Name
+		}
+		return ids, nil
+	}
+	pool := tickPool{parallel: parallel, poll: 5 * time.Second, window: 30 * time.Minute}
+	err = pool.drain(list, func(id string) bool {
+		o := underLease(h, fl, id, func(now hub.Schedule, lease *hub.Lease) outcome {
+			at := time.Now().UTC()
+			if !isDue(now, at) || now.OpenRun != "" {
 				return outcome{}
 			}
-			return execute(h, cfg, fl, now, "schedule", lease)
-		}))
+			return execute(h, cfg, fl, now, "schedule", now.MissedSlots(at), lease)
+		})
+		mu.Lock()
+		defer mu.Unlock()
+		note(names[id], o)
+		return o.run != nil
+	})
+	if err != nil {
+		fail(err, "list due schedules")
 	}
 
 	// Held ones stay visible for as long as they are held: a failed unit that
@@ -165,7 +197,7 @@ func scheduleTick(fl *flags) {
 		}
 	}
 	fields := map[string]any{"ran": ran, "failed": failed, "skipped": skipped,
-		"elsewhere": elsewhere, "blocked": blocked, "runs": results}
+		"elsewhere": len(elsewhere), "missed": missed, "blocked": blocked, "runs": results}
 	b, _ := json.Marshal(fields)
 	switch {
 	case failed > 0:
@@ -213,7 +245,7 @@ func scheduleRunOne(fl *flags) {
 		if blocked = now.Blocked; blocked != "" {
 			return outcome{}
 		}
-		return execute(h, cfg, fl, now, "manual", lease)
+		return execute(h, cfg, fl, now, "manual", 0, lease)
 	})
 	// Nothing above exits, so the lease is back before anything below does.
 	switch {

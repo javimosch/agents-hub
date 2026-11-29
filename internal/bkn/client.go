@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -125,6 +126,8 @@ type Client struct {
 	// bkn rotates the refresh token on use: losing the new one costs the
 	// session, so this is not optional bookkeeping.
 	OnTokens func(Tokens)
+
+	renewing *sync.Mutex
 	HTTP     *http.Client
 }
 
@@ -138,6 +141,8 @@ func New(baseURL, token string, timeout time.Duration) *Client {
 		BaseURL: strings.TrimRight(baseURL, "/"),
 		Token:   token,
 		HTTP:    &http.Client{Timeout: timeout},
+
+		renewing: &sync.Mutex{},
 	}
 }
 
@@ -146,7 +151,7 @@ func New(baseURL, token string, timeout time.Duration) *Client {
 // the serving path by sharing a client.
 func (c *Client) WithToken(token string) *Client {
 	cp := *c
-	cp.Token = token
+	cp.Token, cp.renewing = token, &sync.Mutex{}
 	return &cp
 }
 
@@ -159,13 +164,15 @@ func (c *Client) do(method, path string, body any, out any) error {
 		}
 		raw = b
 	}
-	err := c.attempt(method, path, raw, out)
+	token, refresh := c.tokens()
+	err := c.attempt(method, path, token, raw, out)
 	// One retry, and only for an expired token. A second 401 after a
 	// successful refresh means the credential is wrong rather than stale, and
 	// retrying that is just a slower way to fail.
-	if err != nil && c.expired(err) && c.RefreshToken != "" {
-		if rerr := c.rotate(); rerr == nil {
-			return c.attempt(method, path, raw, out)
+	if err != nil && c.expired(err) && refresh != "" {
+		if rerr := c.rotate(token); rerr == nil {
+			fresh, _ := c.tokens()
+			return c.attempt(method, path, fresh, raw, out)
 		}
 	}
 	return err
@@ -178,8 +185,26 @@ func (c *Client) expired(err error) bool {
 	return ok && e.Status == http.StatusUnauthorized
 }
 
-// rotate trades the refresh token for a new pair and adopts it.
-func (c *Client) rotate() error {
+// tokens reads the pair in use. Calls share a client when runs go side by side.
+func (c *Client) tokens() (access, refresh string) {
+	if c.renewing != nil {
+		c.renewing.Lock()
+		defer c.renewing.Unlock()
+	}
+	return c.Token, c.RefreshToken
+}
+
+// rotate trades the refresh token for a new pair and adopts it. stale is the
+// access token that was refused: if it has been replaced meanwhile, somebody
+// else has renewed, and the refresh token, good for one use, must be left be.
+func (c *Client) rotate(stale string) error {
+	if c.renewing != nil {
+		c.renewing.Lock()
+		defer c.renewing.Unlock()
+	}
+	if c.Token != stale {
+		return nil
+	}
 	fresh := &Client{BaseURL: c.BaseURL, HTTP: c.HTTP}
 	tokens, err := fresh.Refresh(c.RefreshToken)
 	if err != nil {
@@ -187,12 +212,12 @@ func (c *Client) rotate() error {
 	}
 	c.Token, c.RefreshToken = tokens.Access, tokens.Refresh
 	if c.OnTokens != nil {
-		c.OnTokens(tokens)
+		c.OnTokens(tokens) // one at a time: it rewrites the profile
 	}
 	return nil
 }
 
-func (c *Client) attempt(method, path string, raw []byte, out any) error {
+func (c *Client) attempt(method, path, token string, raw []byte, out any) error {
 	var rdr io.Reader
 	if raw != nil {
 		rdr = bytes.NewReader(raw)
@@ -204,8 +229,8 @@ func (c *Client) attempt(method, path string, raw []byte, out any) error {
 	if raw != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

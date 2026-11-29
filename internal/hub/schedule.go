@@ -38,8 +38,10 @@ type Schedule struct {
 	OpenRun string `json:"open_run,omitempty"`
 	// Blocked is why it is held until somebody enables it again.
 	Blocked string `json:"blocked,omitempty"`
-	Agent   string `json:"agent"`
-	Prompt  string `json:"prompt"`
+	// MissedTotal counts, over its life, the slots no run stood for.
+	MissedTotal int    `json:"missed_slots,omitempty"`
+	Agent       string `json:"agent"`
+	Prompt      string `json:"prompt"`
 
 	// Schedule. EverySecs and At are the whole vocabulary: anything more
 	// elaborate is a systemd timer calling `ahub schedule run <name>`, which is
@@ -87,7 +89,7 @@ func scheduleFrom(r bkn.Record) Schedule {
 		Runs:      int(r.Num("runs")),
 		CreatedAt: r.Str("created_at"), UpdatedAt: r.Str("updated_at"),
 		Flow: r.Str("flow"), FlowID: r.Str("flow_id"), Runner: r.Str("runner"),
-		TZ: r.Str("tz"), OpenRun: r.Str("open_run"), Blocked: r.Str("blocked"),
+		TZ: r.Str("tz"), MissedTotal: int(r.Num("missed_slots")), OpenRun: r.Str("open_run"), Blocked: r.Str("blocked"),
 	}
 	a.NextRunAt = r.Str(dueField(a.Runner))
 	if raw := r.Str("inputs"); raw != "" {

@@ -38,7 +38,13 @@ func (h *Hub) SpentToday() (Spend, error) {
 	if len(recs) == 0 {
 		return Spend{Day: today()}, nil
 	}
-	return Spend{Day: today(), Tokens: int(recs[0].Num("tokens")), Turns: int(recs[0].Num("turns"))}, nil
+	// All of them: two runs finishing together can each have created one.
+	total := Spend{Day: today()}
+	for _, r := range recs {
+		total.Tokens += int(r.Num("tokens"))
+		total.Turns += int(r.Num("turns"))
+	}
+	return total, nil
 }
 
 // RecordSpend adds to today's total, atomically.

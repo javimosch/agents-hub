@@ -1326,6 +1326,26 @@ chk "bound elsewhere, not even attended"   "105" "$(code flow run carry)"
 a config set --deny-secret-host 'TOK example.com' >/dev/null
 a schedule rm carrier >/dev/null
 
+# A slow schedule does not hold back the rest, and missed slots are counted.
+chk "a silly --parallel is refused"        "85" "$(code schedule tick --parallel 0)"
+printf '%s' '{"name":"slowone","start":"s","steps":{"s":{"type":"cmd","command":"sleep","args":["6.191"],"next":"e"},"e":{"type":"end"}}}' >"$WORK/slowone.json"
+printf '%s' '{"name":"fastone","start":"s","steps":{"s":{"type":"message","text":"hi","next":"e"},"e":{"type":"end"}}}' >"$WORK/fastone.json"
+a flow create --file "$WORK/slowone.json" >/dev/null; a flow create --file "$WORK/fastone.json" >/dev/null
+a config set --allow-cmd-arg 'sleep 6.191' >/dev/null
+SA="$(a schedule create --name a-slow --flow slowone --runner box-a --every 1h | j schedule.id)"
+SB="$(a schedule create --name b-fast --flow fastone --runner box-a --every 1h | j schedule.id)"
+due_now "$SA"; due_now "$SB"
+"$AHUB" schedule tick >"$WORK/par.json" 2>"$WORK/par.err" &
+PT=$!
+sleep 3
+chk "the fast one ran while the slow one runs" "ok" "$(a schedule runs --schedule b-fast --limit 1 | j runs.0.status)"
+chk "which is still going"                 "running" "$(a schedule runs --schedule a-slow --limit 1 | j runs.0.status)"
+wait "$PT"
+chk "and the tick ends well"               "2" "$(j ran <"$WORK/par.json")"
+chk "an overdue schedule counts what it missed" "True" "$(a schedule show b-fast | python3 -c 'import json,sys;print(json.load(sys.stdin)["schedule"]["missed_slots"] > 1000)')"
+chk "and so does its run"                  "True" "$(a schedule runs --run "$(a schedule runs --schedule b-fast --limit 1 | j runs.0.id)" | python3 -c 'import json,sys;print(json.load(sys.stdin)["run"]["missed_slots"] > 1000)')"
+a schedule rm a-slow >/dev/null; a schedule rm b-fast >/dev/null
+
 # --- install / update ------------------------------------------------------
 # cli-update-spec: a binary already in hand relocates itself, and updates
 # itself by content hash with a verify-then-swap.

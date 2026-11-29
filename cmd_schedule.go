@@ -140,16 +140,17 @@ func scheduleDue(fl *flags) {
 // executeSchedule runs one schedule and records what happened. Nothing here
 // may exit: the caller holds the lease, and an exit would leave it held with no
 // run recorded.
-func executeSchedule(h *hub.Hub, cfg Config, fl *flags, a hub.Schedule, trigger string, lease *hub.Lease) *hub.ScheduleRun {
-	opts := hub.RunScheduleOptions{Schedule: a, Trigger: trigger,
+// It returns its error: other runs may be going on beside it.
+func executeSchedule(h *hub.Hub, cfg Config, fl *flags, a hub.Schedule, trigger string, missed int, lease *hub.Lease) (*hub.ScheduleRun, error) {
+	opts := hub.RunScheduleOptions{Schedule: a, Trigger: trigger, Missed: missed,
 		KeepAlive: func() error { return h.RenewLease(lease) },
 		Compact:   compactionFor(fl, cfg, h), DailyBudget: cfg.DailyTokenBudget}
 	opts.SetupError = setUpSchedule(h, cfg, fl, a, &opts)
 	run, err := h.RunSchedule(context.Background(), opts)
 	if err != nil {
-		fail(err, "record schedule run")
+		return nil, fmt.Errorf("record schedule run: %w", err)
 	}
-	return run
+	return run, nil
 }
 
 // setUpSchedule wires the provider, tools, memory and skills for one run.

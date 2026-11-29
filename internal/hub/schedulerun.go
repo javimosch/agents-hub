@@ -17,6 +17,7 @@ type ScheduleRun struct {
 	Schedule   string         `json:"schedule"`
 	Flow       string         `json:"flow,omitempty"`
 	FlowRun    string         `json:"flow_run,omitempty"`
+	Missed     int            `json:"missed_slots,omitempty"`
 	ScheduleID string         `json:"schedule_id,omitempty"`
 	Status     string         `json:"status"` // ok | failed
 	Trigger    string         `json:"trigger"`
@@ -52,6 +53,7 @@ type RunScheduleOptions struct {
 	Memory      *MemoryOptions
 	Skills      *SkillOptions
 	Trigger     string
+	Missed      int
 	Compact     *CompactPolicy
 	DailyBudget int
 	Now         time.Time
@@ -77,7 +79,7 @@ func (h *Hub) RunSchedule(ctx context.Context, opts RunScheduleOptions) (*Schedu
 		started = time.Now().UTC()
 	}
 	run := &ScheduleRun{
-		Schedule: a.Name, ScheduleID: a.ID, Trigger: opts.Trigger,
+		Schedule: a.Name, ScheduleID: a.ID, Trigger: opts.Trigger, Missed: opts.Missed,
 		Started: started.Format(time.RFC3339), Status: "ok",
 	}
 
@@ -172,6 +174,9 @@ func (h *Hub) finishScheduleRun(a Schedule, run *ScheduleRun, started time.Time,
 	fields := map[string]any{
 		"last_run_at": run.Started, "last_status": run.Status,
 		"runs": a.Runs + 1, "updated_at": now(),
+	}
+	if run.Missed > 0 {
+		fields["missed_slots"] = a.MissedTotal + run.Missed
 	}
 	if next, err := a.NextRun(time.Now().UTC()); err == nil && !next.IsZero() {
 		fields[dueField(a.Runner)] = next.Format(time.RFC3339)
