@@ -297,8 +297,27 @@ and `script` inputs:
 | the whole template, `{{document}}` | anything; the value is the document |
 
 A body counts as JSON when its `Content-Type` says so, or when none is set and it
-starts with `{` or `[`. URLs and other bodies are substituted as plain text, so
-do not put untrusted values in them.
+starts with `{` or `[`. Other bodies are substituted as plain text, so do not
+put untrusted values in them.
+
+**A value put into a URL stays where it was put.** It is encoded for its place,
+so it cannot add a query parameter or climb out of a path:
+
+| Where the template puts it | What happens to the value |
+|---|---|
+| in a path, `/items/{{id}}` | encoded, `/` included; a segment that becomes `.` or `..` fails the step |
+| in a query or fragment, `?q={{q}}` | encoded |
+| in the host, `https://{{host}}/x` | must be a host or `host:port` and nothing more |
+| first, `{{base}}/items` or `{{url}}` | used as it is: a base URL or a whole one |
+
+A value that comes **first** is the destination, so never let untrusted text be
+first. The host rules still apply to it. For a value holding several path parts,
+such as `owner/repo`, use one variable per part.
+
+**Which hosts.** `--allow-host api.example.com` means that host on 80 or 443.
+Any other port is another service: allow it as `--allow-host 127.0.0.1:8080`.
+Redirects are held to the same rules.
+
 
 > **Upgrading from 0.14.0 or earlier:** values were pasted in as they were, so
 > untrusted input could add fields. A flow that pasted a JSON fragment into a
@@ -308,7 +327,27 @@ do not put untrusted values in them.
 data — possibly data a model wrote — so a flow able to name its own
 executables would be arbitrary code execution with extra steps. Secrets work
 the same way: a flow says `{{secret.GH_TOKEN}}`, the value lives in the 0600
-profile, and it is redacted out of anything written to a run.
+profile, and it stays out of what a run keeps:
+
+- It may go in an `http` URL, header or body, in a command, or in a condition.
+  In a `set` value, a `message`, a prompt or a script input it is refused, by
+  `flow validate` and again by the engine.
+- What a command, a service, a script or a model sends back is cleaned before it
+  can be read, saved or sent on. This finds the value as written, as JSON writes
+  it and as `ahub` writes it into a URL, not hashed, cut or re-cased. Secrets
+  shorter than 4 characters are not searched for.
+- **Bind a secret to its service:**
+  `ahub config set --secret-host 'GH_TOKEN api.github.com'`. It is then sent to
+  no other host over HTTP, redirects included. A scheduled flow may send only
+  bound secrets; `flow run` also sends unbound ones. Bindings cover `http`
+  steps, not what a permitted command does with a secret.
+
+> **Upgrading from 0.18.0 or earlier:** an `--allow-host` without a port no
+> longer admits other ports. A flow that put a profile secret in a message,
+> `set`, prompt or script input is now refused. A value in a URL path or query
+> is now encoded. Scheduled flows that send a secret need `--secret-host`.
+> Runs already stored are not rewritten: if one may hold a secret, replace that
+> secret.
 
 A `script` step is the one integration that needs no allowlist here, because
 the gate lives in bkn instead — next to the code being run. Every bkn script
@@ -733,6 +772,13 @@ ExecStart=%h/.local/bin/ahub schedule tick
 - **Interrupted and paused runs hold the schedule.** `tick` exits 105
   (`schedule_blocked`) until you look, then `ahub schedule enable <name>`. A run
   that simply fails does not hold it.
+- **Four run at a time** (`--parallel`, 1 to 32), so a slow one doesn't hold back
+  the rest. While anything is running, the same tick also takes what falls due,
+  for up to 30 minutes; after that, new work waits for it to end. With a daily
+  token budget, runs side by side can each pass the check before any is counted,
+  so a day can overshoot by more than one turn.
+- **A late schedule runs once.** The run and the schedule record the other slots
+  that passed as `missed_slots`. Missed slots don't fail the tick.
 - **Results** are in `ahub schedule runs --run <id>`; its `flow_run` field names
   the flow run, with the trace.
 
@@ -748,11 +794,11 @@ nobody asked for has narrower command rules than `ahub flow run`:
 | `dir` | yes | refused |
 
 Patterns work as for the model's `cmd` tool: `*` never admits a flag. HTTP steps
-are limited by `--allow-host`. **This is not a sandbox**, and two things are not
-narrowed: a changed flow can put any of the runner's `{{secret.NAME}}` values
-wherever flows may use them, including messages stored in bkn, and `script`
-steps run under bkn's permissions. Give a runner its own system user and bkn
-account, and only the secrets its flows need.
+are limited by `--allow-host`, and send a secret only to a host it is bound to
+with `--secret-host`. **This is not a sandbox**: a permitted command that is
+given a secret can send it anywhere, and `script` steps run under bkn's
+permissions. Give a runner its own system user and bkn account, and only the
+secrets its flows need.
 
 A systemd timer calling `ahub flow run <name>` still works, with the attended
 rules.

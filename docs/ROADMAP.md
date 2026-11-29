@@ -20,13 +20,16 @@ and nobody has reproduced it yet: reproduce it first, and drop it if you can't.
 | A lease is renewed between model calls, so one step longer than 30 minutes loses it and ends the turn | from reading |
 | A job whose machine is gone for good stays `running`: only the machine that ran it may settle it | from reading |
 | A stopped job can leave behind a process that ignores `SIGTERM` after its parent command has exited | from reading |
-| A scheduled flow can use any of the runner's secrets, including in a message stored in bkn | from reading |
 | A scheduled run's inputs, answer and flow trace have no size limit or pruning | from reading |
+| A permitted command that is given a secret can send it anywhere; bindings cover only `http` steps | from reading |
+| A bound secret can go over plain `http` to a host that is not local | from reading |
+| Output cut at the size cap can keep the start of a secret that redaction then misses | from reading |
+| Runs side by side can each pass the token budget check before any is counted | from reading |
+| A schedule that falls due after a tick has been busy for 30 minutes waits for it to end | from reading |
 | Report a failure to record spend | from reading |
 | `schedule show`, `run` and others still take the schedule's name through `--agent`, a leftover that reads as an agent filter | from reading |
 | Flow and `cmd` output is capped only after it has all been captured in memory | from reading |
 | There is no way to remove a flow secret from a profile | reproduced |
-| A flow value is put into a URL without escaping, so it can add query parameters | from reading |
 | A flag value that is not a number (`--limit abc`, `--daily-token-budget 5k`) is silently ignored; it should exit 85 | from reading |
 | Updates are not signed, and an older build counts as an update | from reading |
 | `IsLoopbackHost` is never called: wire it in or remove it | from reading |
