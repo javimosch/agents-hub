@@ -20,7 +20,7 @@ func catalog() map[string]any {
 			"setup":     cmd([]string{}, []string{"--admin-token <t>", "--bkn <url>"}, false),
 			"login":     cmd([]string{}, []string{"--email <e>", "--password <p>", "--password-stdin", "--org <o>"}, false),
 			"whoami":    cmd([]string{}, []string{}, true),
-			"config":    cmd([]string{"show|set|set-profile"}, []string{"--profile <n>", "--bkn <url>", "--provider <n>", "--provider-url <url>", "--provider-key <k>", "--model <m>", "--timeout <s>", "--provider-timeout <s>", "--allow-tool-cmd <prefix>", "--deny-tool-cmd <prefix>", "--allow-tool-arg <prefix pattern...>", "--deny-tool-arg <prefix pattern...>", "--model-limit <model=tokens>", "--compact-at <0.6>", "--allow-cmd <c>", "--deny-cmd <c>", "--runner <name>", "--allow-cmd-arg <prefix pattern...>", "--deny-cmd-arg <prefix pattern...>", "--allow-cmd-stdin <prefix>", "--deny-cmd-stdin <prefix>", "--allow-host <h>", "--deny-host <h>", "--allow-env <NAME>", "--deny-env <NAME>", "--secret <NAME=v>", "--secret-host <NAME host[:port]>", "--deny-secret-host <NAME host[:port]>", "--daily-token-budget <n>", "--job-retention-days <n>"}, false),
+			"config":    cmd([]string{"show|set|set-profile"}, []string{"--profile <n>", "--bkn <url>", "--provider <n>", "--provider-url <url>", "--provider-key <k>", "--model <m>", "--timeout <s>", "--provider-timeout <s>", "--allow-tool-cmd <prefix>", "--deny-tool-cmd <prefix>", "--allow-tool-arg <prefix pattern...>", "--deny-tool-arg <prefix pattern...>", "--model-limit <model=tokens>", "--compact-at <0.6>", "--allow-cmd <c>", "--deny-cmd <c>", "--runner <name>", "--allow-cmd-arg <prefix pattern...>", "--deny-cmd-arg <prefix pattern...>", "--allow-cmd-stdin <prefix>", "--deny-cmd-stdin <prefix>", "--allow-host <h>", "--deny-host <h>", "--allow-env <NAME>", "--deny-env <NAME>", "--jail <prefix [-- cell flags]>", "--unjail <prefix>", "--require-jail", "--secret <NAME=v>", "--secret-host <NAME host[:port]>", "--deny-secret-host <NAME host[:port]>", "--daily-token-budget <n>", "--job-retention-days <n>"}, false),
 			"agent":     cmd([]string{"create|list|get|update|rm", "[name-or-id]"}, []string{"--name <n>", "--model <m>", "--system <s>", "--provider-name <p>", "--memory-project <p>", "--skills <a,b>", "--tools <a,b>", "--temperature <f>", "--max-tokens <n>", "--limit <n>", "--agent <n>"}, true),
 			"thread":    cmd([]string{"list|show|rm", "[thread-id]"}, []string{"--agent <n>", "--limit <n>", "--thread <id>"}, true),
 			"chat":      cmd([]string{"[message...]"}, []string{"--agent <n>", "--message <m>", "--thread <id>", "--model <m>", "--history <n>", "--stream", "--no-compact", "--compact-at <f>", "--memory-project <p>", "--memory-limit <n>", "--memory-chars <n>", "--memory-required", "--no-memory", "--skill <a,b>", "--skills-required", "--no-skills", "--tools <a,b>", "--allow-writes", "--max-steps <n>", "--no-tools", "--compact-keep <n>", "--memory-per <n>"}, true),
@@ -59,7 +59,7 @@ func catalog() map[string]any {
 			"AHUB_BKN_URL", "AHUB_TOKEN", "AHUB_PROFILE", "AHUB_CONFIG",
 			"AHUB_PROVIDER", "AHUB_PROVIDER_URL", "AHUB_PROVIDER_KEY",
 			"AHUB_MODEL", "AHUB_TIMEOUT", "AHUB_PROVIDER_TIMEOUT", "AHUB_MEMGRAPH",
-			"AHUB_SERVER", "AHUB_UPDATE_URL",
+			"AHUB_SERVER", "AHUB_UPDATE_URL", "AHUB_CELL",
 			"AHUB_JOB_TIMEOUT", "AHUB_DAILY_TOKEN_BUDGET", "AHUB_NO_NUDGE", "FEEDBACK_RELAY",
 		},
 		"see_also": map[string]string{

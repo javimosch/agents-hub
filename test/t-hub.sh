@@ -1346,6 +1346,44 @@ chk "an overdue schedule counts what it missed" "True" "$(a schedule show b-fast
 chk "and so does its run"                  "True" "$(a schedule runs --run "$(a schedule runs --schedule b-fast --limit 1 | j runs.0.id)" | python3 -c 'import json,sys;print(json.load(sys.stdin)["run"]["missed_slots"] > 1000)')"
 a schedule rm a-slow >/dev/null; a schedule rm b-fast >/dev/null
 
+# --- jailed flow commands (needs cell) ---------------------------------------
+# Against the real cell: the unit tests only have a stand-in for it.
+if command -v cell >/dev/null && cell run -- true >/dev/null 2>&1; then
+  jflow() { # jflow <name> <command-json-args>: one cmd step that keeps a failure as data
+    printf '{"name":"%s","start":"c","steps":{"c":{"type":"cmd",%s,"var":"o","on_error":"m","next":"m"},"m":{"type":"message","text":"done","next":"e"},"e":{"type":"end"}}}' "$1" "$2" >"$WORK/$1.json"
+    a flow create --file "$WORK/$1.json" >/dev/null; }
+  jflow jread "\"command\":\"cat\",\"args\":[\"$AHUB_CONFIG\"]"
+  jflow jexit '"command":"sh","args":["-c","exit 93"]'
+  a config set --allow-cmd cat --allow-cmd sh >/dev/null
+  chkin "bare, a command reads the profile"   "profiles" "$(a flow run jread | j data.o)"
+  a config set --jail cat --jail sh >/dev/null
+  chk "jailed, it cannot"                     "1" "$(a flow run jread | j data.o_code)"
+  chk "a jailed tool's own 93 is its own"     "93" "$(a flow run jexit | j data.o_code)"
+  a config set --jail 'sh -- --bind /nonexistent-ahub-dir:/x' >/dev/null
+  chk "a jail that cannot be built is not 93" "-1" "$(a flow run jexit | j data.o_code)"
+  chkin "and says so"                         "jail could not be set up" "$(a flow run jexit | j data.o_err)"
+  a config set --jail sh >/dev/null
+  chk "without cell, nothing runs bare"       "-1" "$(AHUB_CELL=/nonexistent-cell a flow run jexit | j data.o_code)"
+  jflow jsleep '"command":"sh","args":["-c","exec sleep 6.192"]'
+  chk "a step timeout fails the jailed step"  "-1" "$(a flow run jsleep --step-timeout 1 | j data.o_code)"
+  chk "and nothing is left running"           "gone" "$(settle 6.192 gone)"
+  a config set --unjail sh --require-jail --allow-cmd-arg 'sh -c exit*' >/dev/null
+  jrun() { a flow runs --run "$(a schedule runs --run "$(a schedule runs --schedule jsched --limit 1 | j runs.0.id)" | j run.flow_run)" | j "run.data.$1"; }
+  JS="$(a schedule create --name jsched --flow jexit --runner box-a --every 1h | j schedule.id)"
+  due_now "$JS"
+  a schedule tick >/dev/null 2>&1
+  chkin "required, a scheduled bare command is refused" "must run jailed" "$(jrun o_err)"
+  chk "attended, it still runs"               "93" "$(a flow run jexit | j data.o_code)"
+  a config set --jail sh >/dev/null
+  due_now "$JS"
+  chk "jailed, the schedule runs it"          "ok" "$(a schedule tick | j runs.0.status)"
+  chk "and the command really ran"            "93" "$(jrun o_code)"
+  a schedule rm jsched >/dev/null
+  a config set --require-jail=false --unjail sh --unjail cat --deny-cmd sh --deny-cmd cat >/dev/null
+else
+  echo "  skip jailed commands: no working cell on this machine"
+fi
+
 # --- install / update ------------------------------------------------------
 # cli-update-spec: a binary already in hand relocates itself, and updates
 # itself by content hash with a verify-then-swap.

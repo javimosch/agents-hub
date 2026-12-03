@@ -125,6 +125,13 @@ type Limits struct {
 	SecretHosts map[string][]string
 	// Carrying names the secrets in the request being made.
 	Carrying []string
+	// Jails lists, per allowed prefix, the cell flags its commands run under.
+	// A command with a rule runs jailed or not at all: see jail.go.
+	Jails map[string]string
+	// RequireJail refuses an unattended command that no rule covers.
+	RequireJail bool
+	// Cell is the jail binary; empty means "cell" on PATH.
+	Cell     string
 	Commands []string
 	Hosts    []string
 	Timeout  time.Duration
@@ -175,12 +182,28 @@ func RunCmdIn(ctx context.Context, lim Limits, command string, args []string, st
 	if err != nil {
 		return nil, fmt.Errorf("command %q is allowed but not installed: %w", command, err)
 	}
+	env := childEnv(lim.Env)
+	var cell *jail
+	flags, jailed := lim.jailFor(argv)
+	switch {
+	case jailed && dir != "":
+		return nil, fmt.Errorf("%q runs jailed: its folder comes from the jail rule (--bind and --workdir), not from the flow", command)
+	case jailed:
+		if cell, err = lim.newJail(flags, path, args, env); err != nil {
+			return nil, err
+		}
+		defer cell.close()
+		path, args = cell.cell, cell.args
+	case lim.Unattended && lim.RequireJail:
+		return nil, fmt.Errorf("scheduled commands must run jailed here, and no rule covers %q; "+
+			"add one with `ahub config set --jail '%s'`", command, command)
+	}
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, lim.timeout())
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Env = childEnv(lim.Env)
+	cmd.Env = env
 	cmd.Dir = dir
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -203,6 +226,11 @@ func RunCmdIn(ctx context.Context, lim Limits, command string, args []string, st
 		out.Code = cmd.ProcessState.ExitCode()
 	} else if err != nil {
 		return nil, err
+	}
+	if cell != nil {
+		if out.Code, err = cell.result(out.Code, out.Err); err != nil {
+			return nil, fmt.Errorf("command %q: %w", command, err)
+		}
 	}
 	return out, nil
 }
