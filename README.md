@@ -803,6 +803,41 @@ secrets its flows need.
 A systemd timer calling `ahub flow run <name>` still works, with the attended
 rules.
 
+### Jailed commands
+
+A flow `cmd` step can run inside [cell](https://github.com/javimosch/cell), a
+rootless Linux jail (x86-64). You write the rule per command prefix; a flow
+can't name, change or drop it:
+
+```sh
+ahub config set --allow-cmd 'git log' \
+  --jail 'git log -- --bind /srv/repo:/repo:ro --workdir /repo'
+ahub config set --require-jail     # scheduled commands without a rule are refused
+```
+
+`--jail '<prefix>'` with nothing after it means cell's defaults: no network, no
+host files beyond the read-only system directories (`/usr` and so
+`/usr/local`, `/bin`, `/lib`, `/lib64`), a scrubbed environment plus the
+variables you allow. Everything after `--` is passed to cell. The most specific
+rule wins; `--unjail <prefix>` removes one.
+
+| What happened | What the step sees |
+|---|---|
+| the command ran and exited | its own exit code, even 93 or 95 |
+| the jail could not be set up, or didn't report | a failed step (`_code` -1), never a tool result |
+| the command was killed by a signal, or timed out | a failed step saying which |
+| `cell` is missing | a failed step; nothing runs unjailed |
+
+- Needs a `cell` with `--status-file`, found on `PATH` or named by `AHUB_CELL`.
+  A system timer's `PATH` may not include your own directories.
+- The command is found on the host and must be visible inside: one under your
+  home directory needs a `--bind`.
+- A jailed step can't set `dir`; use `--bind` and `--workdir` in the rule.
+- `--jail` does not cover agent `cmd` tools or background jobs, nor `http`,
+  `ask` and `script` steps, which run inside `ahub`.
+- cell shares the host kernel: it contains semi-trusted work, not a hostile one.
+  Allowing a host in cell's proxy mode allows all its ports.
+
 A machine account needs a credential that outlives its tokens: bkn's refresh
 token is good for 30 days, so a timer running at least monthly never needs the
 password again.

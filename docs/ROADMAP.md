@@ -10,7 +10,8 @@ and nobody has reproduced it yet: reproduce it first, and drop it if you can't.
 
 | Item | Promise | Evidence |
 |---|---|---|
-| A permitted command runs as your user: it can read the profile and `ahub`'s own environment. Variables are no longer passed on; a sandbox is what is left | only what you allowed | from reading |
+| A permitted command with no jail rule, an agent's `cmd` tool and a background job run as your user and can read the profile. Flow commands can be jailed; extend `--jail` to the other two | only what you allowed | reproduced |
+| A jailed command can't be given a secret it never holds: cell's brokering works, but its egress rule admits every port of a host | only what you allowed | reproduced |
 
 ## Next: survive concurrency and crashes
 
@@ -44,7 +45,6 @@ and nobody has reproduced it yet: reproduce it first, and drop it if you can't.
 ## Later: pulled by real use
 
 - A second provider implementation, when a vendor's shape demands it.
-- A sandbox for permitted commands, if its mounts and network can be settled. `bubblewrap` hid the profile and other processes, but not the network.
 - Prompt improvement from failed eval runs, scored against the run it came from.
 - OpenAPI import, only if allowlisted `curl` proves too little.
 
