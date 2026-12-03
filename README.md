@@ -815,9 +815,11 @@ ahub config set --allow-cmd 'git log' \
 ahub config set --require-jail     # scheduled commands without a rule are refused
 ```
 
+Try it with [examples/jailed-command](examples/jailed-command/run.sh).
+
 `--jail '<prefix>'` with nothing after it means cell's defaults: no network, no
 host files beyond the read-only system directories (`/usr` and so
-`/usr/local`, `/bin`, `/lib`, `/lib64`), a scrubbed environment plus the
+`/usr/local`, `/bin`, `/lib`, `/lib64`; not `/etc`), a scrubbed environment plus the
 variables you allow. Everything after `--` is passed to cell. The most specific
 rule wins; `--unjail <prefix>` removes one.
 

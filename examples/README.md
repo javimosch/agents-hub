@@ -1,8 +1,8 @@
 # Examples
 
 Each script checks what it claims and exits non-zero if that does not hold.
-All need a configured, logged-in `ahub` and `jq`. All but the two flows
-(`signup-flow` and `weather-page`) also need a model that supports tool calls,
+All need a configured, logged-in `ahub` and `jq`. All but the flows
+(`signup-flow`, `weather-page` and `jailed-command`) also need a model that supports tool calls,
 and cost tokens.
 
 ```sh
@@ -12,6 +12,7 @@ bash examples/command-limits.sh  # also needs git
 bash examples/crash-resume.sh    # Linux
 bash examples/unattended-check/run.sh
 bash examples/weather-page/run.sh  # no AHUB_MODEL, no tokens
+bash examples/jailed-command/run.sh  # needs cell and curl, and a runner name; no tokens
 bash examples/signup-flow.sh     # also needs python3; no AHUB_MODEL, no tokens
 ```
 
@@ -22,6 +23,7 @@ bash examples/signup-flow.sh     # also needs python3; no AHUB_MODEL, no tokens
 | [crash-resume.sh](crash-resume.sh) | a turn killed mid tool call resumes; a second turn is refused |
 | [signup-flow.sh](signup-flow.sh) with [its flow](signup-flow.json) | a sign-up that pauses for an email, then a password it never keeps |
 | [unattended-check/](unattended-check/README.md) | run an agent on a timer and check its work from outside |
+| [jailed-command/](jailed-command/run.sh) | a flow command inside a [cell](https://github.com/javimosch/cell) jail: it works, and cannot read your files or reach local services |
 | [weather-page/](weather-page/README.md) | a daily job with no model: fetch, format, publish, check it arrived |
 | [log-budget.json](log-budget.json) | a flow that keeps the system journal under a budget, with no model call |
 

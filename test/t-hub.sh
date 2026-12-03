@@ -1380,6 +1380,7 @@ if command -v cell >/dev/null && cell run -- true >/dev/null 2>&1; then
   chk "and the command really ran"            "93" "$(jrun o_code)"
   a schedule rm jsched >/dev/null
   a config set --require-jail=false --unjail sh --unjail cat --deny-cmd sh --deny-cmd cat >/dev/null
+  chk "the jailed-command example passes"     "0" "$(AHUB="$AHUB" bash "$ROOT/examples/jailed-command/run.sh" >"$WORK/jex.log" 2>&1; echo $?)"
 else
   echo "  skip jailed commands: no working cell on this machine"
 fi
