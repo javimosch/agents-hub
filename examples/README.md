@@ -23,7 +23,7 @@ bash examples/signup-flow.sh     # also needs python3; no AHUB_MODEL, no tokens
 | [crash-resume.sh](crash-resume.sh) | a turn killed mid tool call resumes; a second turn is refused |
 | [signup-flow.sh](signup-flow.sh) with [its flow](signup-flow.json) | a sign-up that pauses for an email, then a password it never keeps |
 | [unattended-check/](unattended-check/README.md) | run an agent on a timer and check its work from outside |
-| [jailed-command/](jailed-command/run.sh) | a flow command inside a [cell](https://github.com/javimosch/cell) jail: it works, and cannot read your files or reach local services |
+| [jailed-command/](jailed-command/run.sh) | a scheduled command and a background job inside a [cell](https://github.com/javimosch/cell) jail: they work, and cannot read your files or reach local services |
 | [weather-page/](weather-page/README.md) | a daily job with no model: fetch, format, publish, check it arrived |
 | [log-budget.json](log-budget.json) | a flow that keeps the system journal under a budget, with no model call |
 

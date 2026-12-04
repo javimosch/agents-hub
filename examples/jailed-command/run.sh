@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A scheduled command inside a jail: it works, and it cannot read your files or
-# reach services on this machine. Needs a configured, logged-in ahub with a
+# Scheduled commands and background jobs inside a jail: they work, and cannot
+# read your files or reach services on this machine. Needs a configured, logged-in ahub with a
 # runner name, cell (with --status-file), jq and curl. No model, no tokens.
 # It changes this profile's command rules while it runs, so a spare profile is
 # wise.
@@ -75,5 +75,17 @@ LAST="$("$AHUB" schedule runs --schedule "$RUN-ok-s" --limit 1 | jq -r '.runs[0]
 FR="$("$AHUB" schedule runs --run "$LAST" | jq -r .run.flow_run)"
 "$AHUB" flow runs --run "$FR" | jq -r .run.data.o_err | grep -q 'must run jailed' || die "it was not refused"
 pass "--require-jail"
+
+say "a background job, and a model's cmd tool, follow the same rules"
+listed allow_tool_cmds cat && die "'cat' is already permitted for models here; use another profile"
+"$AHUB" config set --allow-tool-cmd cat --allow-tool-arg "cat $WORK/private" >/dev/null
+UNDO+=("$(printf '%q config set --deny-tool-cmd cat' "$AHUB")")
+if "$AHUB" job start --command cat --args "$WORK/private" >/dev/null 2>&1; then
+  die "required, a job without a jail rule was started"
+fi
+"$AHUB" config set --jail cat >/dev/null
+JOB="$("$AHUB" job start --command cat --args "$WORK/private" | jq -r .job.id)"
+[ "$("$AHUB" job wait "$JOB" --timeout 30 | jq -r .exit_code)" = 1 ] || die "the job read the file"
+pass "refused without a rule; jailed, the file is not there"
 
 echo; echo "The jail shares the host's kernel: containment for semi-trusted commands, not hostile ones."

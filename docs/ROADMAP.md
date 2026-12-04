@@ -10,8 +10,8 @@ and nobody has reproduced it yet: reproduce it first, and drop it if you can't.
 
 | Item | Promise | Evidence |
 |---|---|---|
-| A permitted command with no jail rule, an agent's `cmd` tool and a background job run as your user and can read the profile. Flow commands can be jailed; extend `--jail` to the other two | only what you allowed | reproduced |
-| A jailed command can't be given a secret it never holds: cell's brokering works, but its egress rule admits every port of a host | only what you allowed | reproduced |
+| A permitted command with no jail rule runs as your user and can read the profile. Jails are opt-in, and a flow you run yourself ignores `--require-jail` | only what you allowed | reproduced |
+| A jailed command can't be given a secret it never holds. cell can broker one and its egress rules now name ports; `ahub` still has to wire it, and remove a copy the service echoes back | only what you allowed | reproduced |
 
 ## Next: survive concurrency and crashes
 

@@ -175,9 +175,10 @@ ahub config set --allow-env GH_TOKEN      # --deny-env takes it back
 ```
 
 The list applies to every permitted command on the profile. **This keeps
-variables from being handed over; it does not contain a command.** One runs as
-your user, so if its rules allow reading files it can still read the profile,
-or the environment of `ahub` itself under `/proc`.
+variables from being handed over; it does not contain a command.** A bare one
+runs as your user, so if its rules allow reading files it can still read the
+profile, or the environment of `ahub` itself under `/proc`. A
+[jail](#jailed-commands) contains it.
 
 > **Upgrading:** commands used to inherit everything. One that relies on a
 > variable such as `GH_TOKEN`, `KUBECONFIG`, `SSH_AUTH_SOCK` or a proxy now
@@ -805,14 +806,15 @@ rules.
 
 ### Jailed commands
 
-A flow `cmd` step can run inside [cell](https://github.com/javimosch/cell), a
-rootless Linux jail (x86-64). You write the rule per command prefix; a flow
-can't name, change or drop it:
+A permitted command can run inside [cell](https://github.com/javimosch/cell), a
+rootless Linux jail (x86-64), whether a flow `cmd` step, an agent's `cmd` tool
+or a background job runs it. You write the rule per command prefix; a flow or
+a model can't name, change or drop it:
 
 ```sh
 ahub config set --allow-cmd 'git log' \
   --jail 'git log -- --bind /srv/repo:/repo:ro --workdir /repo'
-ahub config set --require-jail     # scheduled commands without a rule are refused
+ahub config set --require-jail     # refuse scheduled and model commands with no rule
 ```
 
 Try it with [examples/jailed-command](examples/jailed-command/run.sh).
@@ -835,8 +837,14 @@ rule wins; `--unjail <prefix>` removes one.
 - The command is found on the host and must be visible inside: one under your
   home directory needs a `--bind`.
 - A jailed step can't set `dir`; use `--bind` and `--workdir` in the rule.
-- `--jail` does not cover agent `cmd` tools or background jobs, nor `http`,
-  `ask` and `script` steps, which run inside `ahub`.
+- One rule covers a prefix in both lists, `--allow-cmd` and `--allow-tool-cmd`.
+- `--require-jail` refuses a scheduled flow's command, an agent's `cmd` call
+  and a job that no rule covers. A flow you run yourself may still run bare.
+- A jailed job streams to its log as usual. If its jail fails, the job has
+  `failed` and says why. `job stop` ends the whole jail, even a command that
+  ignores `SIGTERM`.
+- `http`, `ask` and `script` steps and the other agent tools, memory included,
+  are not jailed.
 - cell shares the host kernel: it contains semi-trusted work, not a hostile one.
   Allowing a host in cell's proxy mode allows all its ports.
 
