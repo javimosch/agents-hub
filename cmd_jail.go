@@ -7,8 +7,8 @@ import (
 	"github.com/javimosch/agents-hub/internal/out"
 )
 
-// applyJailRules changes which flow commands run inside cell, and under what.
-// It runs after --allow-cmd, so a command and its jail fit in one call.
+// applyJailRules changes which commands run inside cell, and under what.
+// It runs after --allow-cmd and --allow-tool-cmd, so a command and its jail fit in one call.
 func applyJailRules(fl *flags, p *Config) (changed []string, asked bool) {
 	refuse := func(why string) {
 		out.Fail(out.InvalidValue, "invalid_value", why,
@@ -22,7 +22,7 @@ func applyJailRules(fl *flags, p *Config) (changed []string, asked bool) {
 		switch {
 		case len(fields) == 0 || strings.HasPrefix(fields[0], "-"):
 			refuse("--jail needs a command prefix, got " + rule)
-		case !overlapsAllowed(p.AllowCmds, fields):
+		case !overlapsAllowed(permitted(p), fields):
 			refuse(strings.Join(fields, " ") + " is not a permitted command, so a jail for it would do nothing")
 		case len(flags) > 0 && !strings.HasPrefix(flags[0], "--"):
 			refuse("after -- come cell's flags, got " + strings.Join(flags, " "))
@@ -58,6 +58,9 @@ func applyJailRules(fl *flags, p *Config) (changed []string, asked bool) {
 	return changed, asked
 }
 
+// permitted is every prefix a flow or a model may run here.
+func permitted(p *Config) []string { return slices.Concat(p.AllowCmds, p.AllowToolCmds) }
+
 // overlapsAllowed reports whether a rule could ever apply: it narrows a
 // permitted prefix, or covers one.
 func overlapsAllowed(allowed []string, rule []string) bool {
@@ -72,7 +75,7 @@ func overlapsAllowed(allowed []string, rule []string) bool {
 // stays as long as something it covers is still permitted.
 func dropUnusedJails(p *Config) {
 	for rule := range p.Jails {
-		if !overlapsAllowed(p.AllowCmds, strings.Fields(rule)) {
+		if !overlapsAllowed(permitted(p), strings.Fields(rule)) {
 			delete(p.Jails, rule)
 		}
 	}

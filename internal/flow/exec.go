@@ -235,10 +235,6 @@ func RunCmdIn(ctx context.Context, lim Limits, command string, args []string, st
 	return out, nil
 }
 
-// RunCmdTo runs an allowlisted command, streaming both streams to w and
-// returning the exit code. It exists for background jobs, whose output can be
-// far larger than anything worth holding in memory -- and whose consumer
-// reads a tail from the file rather than a string from a variable.
 // deadline says which clock ran out.
 func deadline(parent context.Context, command string, step time.Duration) error {
 	if parent.Err() != nil {
@@ -247,6 +243,10 @@ func deadline(parent context.Context, command string, step time.Duration) error 
 	return fmt.Errorf("command %q timed out after %s", command, step)
 }
 
+// RunCmdTo runs an allowlisted command, streaming both streams to w and
+// returning the exit code. It exists for background jobs, whose output can be
+// far larger than anything worth holding in memory -- and whose consumer
+// reads a tail from the file rather than a string from a variable.
 func RunCmdTo(ctx context.Context, lim Limits, command string, args []string, w io.Writer) (int, error) {
 	if err := lim.allowed(append([]string{command}, args...)); err != nil {
 		return 0, err
@@ -255,22 +255,38 @@ func RunCmdTo(ctx context.Context, lim Limits, command string, args []string, w 
 	if err != nil {
 		return 0, fmt.Errorf("command %q is allowed but not installed: %w", command, err)
 	}
+	env := childEnv(lim.Env)
+	var cell *jail
+	if flags, jailed := lim.jailFor(append([]string{command}, args...)); jailed {
+		if cell, err = lim.newJail(flags, path, args, env); err != nil {
+			return -1, err
+		}
+		defer cell.close()
+		path, args = cell.cell, cell.args
+	}
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, lim.timeout())
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Env = childEnv(lim.Env)
+	cmd.Env = env
 	cmd.Stdout, cmd.Stderr = w, w
 	cmd.Stdin = nil
 	killed, err := proc.Run(cmd)
 	if killed || (ctx.Err() != nil && cmd.ProcessState == nil) {
 		return 0, deadline(parent, command, lim.timeout())
 	}
-	if cmd.ProcessState != nil {
+	if cmd.ProcessState == nil {
+		return 0, err
+	}
+	if cell == nil {
 		return cmd.ProcessState.ExitCode(), nil
 	}
-	return 0, err
+	code, err := cell.result(cmd.ProcessState.ExitCode(), "see the job's output")
+	if err != nil {
+		return -1, fmt.Errorf("command %q: %w", command, err)
+	}
+	return code, nil
 }
 
 // RunHTTP performs one request against an allowlisted host.

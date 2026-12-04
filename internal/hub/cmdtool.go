@@ -55,9 +55,7 @@ func cmdTool(policy flow.ToolPolicy, prefixes []flow.Prefix, timeout time.Durati
 			if err != nil {
 				return "", err
 			}
-			out, err := flow.RunCmd(ctx,
-				flow.Limits{Commands: []string{argv[0]}, Timeout: timeout, Env: policy.Env},
-				argv[0], argv[1:], "")
+			out, err := flow.RunCmd(ctx, policy.Limits(argv[0], timeout), argv[0], argv[1:], "")
 			if err != nil {
 				return "", err
 			}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // ToolPolicy is what this machine lets a model run.
@@ -19,6 +20,10 @@ type ToolPolicy struct {
 	Args map[string][]string
 	// Env names the environment variables these commands may see.
 	Env []string
+	// Jails, RequireJail and Cell are as in Limits.
+	Jails       map[string]string
+	RequireJail bool
+	Cell        string
 }
 
 // Resolve returns the argv to run for a command and its extra arguments, or
@@ -43,6 +48,13 @@ func (p ToolPolicy) Resolve(command string, args []string) ([]string, error) {
 			command, Names(prefixes))
 	}
 	prefix := prefixes[i]
+	if p.RequireJail {
+		argv := append(append([]string{}, prefix.Fields...), args...)
+		if _, jailed := p.Limits("", 0).jailFor(argv); !jailed {
+			return nil, fmt.Errorf("commands must run jailed here, and no rule covers %q. "+
+				"An operator can add one with `ahub config set --jail '%s'`", prefix.Raw, prefix.Raw)
+		}
+	}
 	patterns := p.Args[prefix.Raw]
 	for _, arg := range args {
 		if !slices.ContainsFunc(patterns, func(pattern string) bool { return matchArg(pattern, arg) }) {
@@ -52,6 +64,12 @@ func (p ToolPolicy) Resolve(command string, args []string) ([]string, error) {
 		}
 	}
 	return append(append([]string{}, prefix.Fields...), args...), nil
+}
+
+// Limits is what a command this policy has resolved runs under.
+func (p ToolPolicy) Limits(bin string, timeout time.Duration) Limits {
+	return Limits{Commands: []string{bin}, Timeout: timeout, Env: p.Env,
+		Jails: p.Jails, RequireJail: p.RequireJail, Cell: p.Cell}
 }
 
 // Describe lists each permitted command with what may follow it.

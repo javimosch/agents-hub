@@ -1380,7 +1380,36 @@ if command -v cell >/dev/null && cell run -- true >/dev/null 2>&1; then
   chk "and the command really ran"            "93" "$(jrun o_code)"
   a schedule rm jsched >/dev/null
   a config set --require-jail=false --unjail sh --unjail cat --deny-cmd sh --deny-cmd cat >/dev/null
-  chk "the jailed-command example passes"     "0" "$(AHUB="$AHUB" bash "$ROOT/examples/jailed-command/run.sh" >"$WORK/jex.log" 2>&1; echo $?)"
+  # What a model runs, itself or as a job, follows the same rules.
+  a config set --allow-tool-cmd cat --allow-tool-arg 'cat *' --jail cat >/dev/null
+  tool_mode "{\"tool\":\"cmd\",\"args\":\"{\\\"command\\\":\\\"cat\\\",\\\"args\\\":[\\\"$AHUB_CONFIG\\\"]}\"}"
+  chkin "a model's jailed command cannot read the profile" "exit code: 1" "$(a chat --agent helper --tools cmd --message x | j content)"
+  JJ="$(a job start --command cat --args "$AHUB_CONFIG" | j job.id)"
+  chk "nor can a jailed job"                  "1" "$(a job wait "$JJ" --timeout 20 | j exit_code)"
+  a config set --unjail cat >/dev/null
+  tool_mode "{\"tool\":\"cmd\",\"args\":\"{\\\"command\\\":\\\"cat\\\",\\\"args\\\":[\\\"$AHUB_CONFIG\\\"]}\"}"
+  chkin "bare, the model could"               "profiles" "$(a chat --agent helper --tools cmd --message x | j content)"
+  a config set --require-jail >/dev/null
+  chkin "required, a model's bare command is refused" "must run jailed" "$(a chat --agent helper --tools cmd --message x | j tool_runs.0.failed)"
+  chk "and so is a job"                       "85" "$(code job start --command cat --args x)"
+  tool_mode '{"args":"{\"query\":\"ports\"}"}'
+  a config set --allow-tool-cmd 'sh -c' --allow-tool-arg 'sh -c *' --jail 'sh -c' >/dev/null
+  JS1="$(a job start --command 'sh -c' --args 'sleep 6.193 & wait' | j job.id)"
+  chk "a jailed job runs"                     "alive" "$(settle 6.193 alive)"
+  chk "and can be stopped"                    "True" "$(a job stop "$JS1" | j stopped)"
+  chk "leaving nothing behind"                "gone" "$(settle 6.193 gone)"
+  chk "and reads as stopped"                  "stopped" "$(a job show "$JS1" | j job.status)"
+  JS2="$(a job start --command 'sh -c' --args 'trap "" TERM; sleep 6.194' | j job.id)"
+  chk "a stubborn jailed job runs"            "alive" "$(settle 6.194 alive)"
+  chk "stop ends even that one"               "True" "$(a job stop "$JS2" | j stopped)"
+  chk "with nothing left"                     "gone" "$(settle 6.194 gone)"
+  a config set --jail 'sh -c -- --bind /nonexistent-ahub-dir:/x' >/dev/null
+  JS3="$(a job start --command 'sh -c' --args 'exit 0' | j job.id)"
+  a job wait "$JS3" --timeout 20 >/dev/null
+  chk "a job whose jail fails has failed"     "failed" "$(a job show "$JS3" | j job.status)"
+  chkin "and says why"                        "jail could not be set up" "$(a job show "$JS3" | j job.error)"
+  a config set --require-jail=false --unjail 'sh -c' --deny-tool-cmd cat --deny-tool-cmd 'sh -c' >/dev/null
+  chk "the jailed-command example passes"     "0" "$(AHUB="$AHUB" bash "$ROOT/examples/jailed-command/run.sh" >"$WORK/jex.log" 2>&1; r=$?; [ $r = 0 ] || tail -8 "$WORK/jex.log" >&2; echo $r)"
 else
   echo "  skip jailed commands: no working cell on this machine"
 fi

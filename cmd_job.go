@@ -200,8 +200,7 @@ func jobExec(fl *flags) {
 	// lock, alive until the command has really ended.
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM)
-	res, runErr := flow.RunCmdTo(context.Background(),
-		flow.Limits{Commands: []string{bin}, Timeout: timeout, Env: cfg.AllowEnv}, bin, argv, f)
+	res, runErr := flow.RunCmdTo(context.Background(), cfg.toolPolicy().Limits(bin, timeout), bin, argv, f)
 	if len(stop) > 0 {
 		finishJob(h, j, hub.JobStopped, res, runErr)
 		return

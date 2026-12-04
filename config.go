@@ -77,8 +77,9 @@ type Config struct {
 	// SecretHosts lists, per secret, the only hosts a flow may send it to. A
 	// scheduled flow may send only secrets that have an entry here.
 	SecretHosts map[string][]string `json:"secret_hosts,omitempty"`
-	// Jails lists, per command prefix, the cell flags its flow commands run
-	// under. RequireJail refuses a scheduled command that no rule covers.
+	// Jails lists, per command prefix, the cell flags a command runs under,
+	// whether a flow, a model or a job runs it. RequireJail refuses a scheduled
+	// flow's command, or a model's, that no rule covers.
 	Jails       map[string]string `json:"jails,omitempty"`
 	RequireJail bool              `json:"require_jail,omitempty"`
 	// Secrets are referenced from a flow as {{secret.NAME}} and never stored
@@ -217,14 +218,18 @@ func envInt(key string, dst *int) {
 // for just now.
 func (c Config) flowLimits(unattended bool) flow.Limits {
 	return flow.Limits{Env: c.AllowEnv, Commands: c.AllowCmds, Hosts: c.AllowHosts,
-		SecretHosts: c.SecretHosts, Jails: c.Jails, RequireJail: c.RequireJail, Cell: os.Getenv("AHUB_CELL"),
+		SecretHosts: c.SecretHosts, Jails: c.Jails, RequireJail: c.RequireJail, Cell: cellPath(),
 		Unattended: unattended, ArgRules: c.AllowCmdArgs, StdinCmds: c.AllowCmdStdin}
 }
 
 // toolPolicy is what this machine lets a model run.
 func (c Config) toolPolicy() flow.ToolPolicy {
-	return flow.ToolPolicy{Commands: c.AllowToolCmds, Args: c.AllowToolArgs, Env: c.AllowEnv}
+	return flow.ToolPolicy{Commands: c.AllowToolCmds, Args: c.AllowToolArgs, Env: c.AllowEnv,
+		Jails: c.Jails, RequireJail: c.RequireJail, Cell: cellPath()}
 }
+
+// cellPath names the jail binary; empty means "cell" on PATH.
+func cellPath() string { return os.Getenv("AHUB_CELL") }
 
 func (c Config) timeout() time.Duration { return time.Duration(c.TimeoutSecs) * time.Second }
 

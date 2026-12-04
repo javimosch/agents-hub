@@ -260,6 +260,7 @@ func applyConfigSet(fl *flags, p *Config) (changed []string, asked bool) {
 		p.AllowToolCmds = without(p.AllowToolCmds, c)
 		// Permitting the command again must not bring old rules back.
 		delete(p.AllowToolArgs, strings.Join(strings.Fields(c), " "))
+		dropUnusedJails(p)
 		changed = append(changed, "allow_tool_cmds")
 	}
 	ruled, ruleAsked := applyToolArgRules(fl, p)
