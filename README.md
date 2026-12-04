@@ -819,6 +819,10 @@ ahub config set --require-jail     # refuse scheduled and model commands with no
 
 Try it with [examples/jailed-command](examples/jailed-command/run.sh).
 
+> **Upgrading from v0.20:** `--jail` rules now apply to model and job commands
+> too, and a profile with `--require-jail` refuses those that no rule covers,
+> including a `job start` you type yourself.
+
 `--jail '<prefix>'` with nothing after it means cell's defaults: no network, no
 host files beyond the read-only system directories (`/usr` and so
 `/usr/local`, `/bin`, `/lib`, `/lib64`; not `/etc`), a scrubbed environment plus the
@@ -889,7 +893,7 @@ trust.
   untested. Windows does not build.
 - **Tests:** many parts have no unit tests yet.
 
-## What v0.20 is not
+## What v0.21 is not
 
 No MCP gateway (set aside deliberately: a CLI is a better integration surface
 in 2026), no sub-agents, and no OpenAPI import yet — with `curl` allowlisted by
