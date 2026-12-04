@@ -63,7 +63,7 @@ footer{border-top:1px solid var(--line);padding:28px 0 56px;color:var(--mut);fon
 <img src="icon.svg" alt="ahub logo: three connected points between curly braces" width="176" height="176">
 </header>
 
-<div class="warn"><strong>Early project, with known safety gaps.</strong> Do not give an agent the <code>cmd</code> tool on a machine or data you care about: it limits arguments to what you list, but it is not a sandbox. <a href="#limits">Limits</a>.</div>
+<div class="warn"><strong>Early project, with known safety gaps.</strong> A command you permit runs with your rights unless you put it in a <a href="#jails">jail</a>, and jails are off until you configure them. Without one, do not give an agent the <code>cmd</code> or job tools on a machine or data you care about. <a href="#limits">Limits</a>.</div>
 
 <pre><span class="c"># save the configuration once</span>
 $ ahub agent create --name helper --model mistral-small-latest \
@@ -80,16 +80,28 @@ $ ahub chat --agent helper --message "what changed in the repo today?"
 <li><h3>Stored threads</h3>The question is saved before the model is called, so a timeout costs the answer and not the question.</li>
 <li><h3>Readable context</h3>Memories and skills from <a href="https://github.com/javimosch/memgraph">memgraph</a>, as text. No vector store.</li>
 <li><h3>Flows</h3>Designed, step-by-step paths where only the <code>ask</code> step calls a model.</li>
-<li><h3>Schedules</h3>Unattended runs that carry one bounded note forward instead of a growing history.</li>
+<li><h3>Schedules</h3>Unattended agent runs that carry one bounded note forward, or flows run on a named machine with narrower command rules.</li>
 <li><h3>Evals and budgets</h3>Score a change to an agent, and refuse a new turn once the daily token budget is spent.</li>
+<li><h3>Jails, if you add them</h3>A permitted command can run inside <a href="https://github.com/javimosch/cell">cell</a>, a rootless Linux jail.</li>
 </ul>
+</section>
+
+<section id="jails">
+<h2>Jailed commands</h2>
+<p>You write the rule for each command prefix; a flow or a model cannot name, change or drop it. The same rule covers a flow step, an agent's <code>cmd</code> call and a background job.</p>
+<pre>$ ahub config set --allow-tool-cmd 'git log' \
+    --jail 'git log -- --bind /srv/repo:/repo:ro --workdir /repo'
+$ ahub config set --require-jail   <span class="c"># refuse scheduled and model commands with no rule</span></pre>
+<p>A jail that cannot be built, or a missing <code>cell</code>, fails the command: nothing falls back to running bare. <code>cell</code> needs x86-64 Linux and shares the host's kernel, so this contains semi-trusted work, not a hostile one. <a href="https://github.com/javimosch/agents-hub#jailed-commands">Details</a>.</p>
 </section>
 
 <section id="limits">
 <h2>Limits</h2>
 <p>The goal is agent runs you can leave unattended. It is not met yet.</p>
 <ul>
-<li>The <code>cmd</code> tool limits arguments to your patterns, but it is not a sandbox: commands run with your rights and can read what you can.</li>
+<li>Allow lists are not a sandbox: a command with no jail rule runs with your rights and can read what you can, <code>ahub</code>'s profile included. A flow you run yourself may still run unjailed.</li>
+<li><code>http</code>, <code>ask</code> and <code>script</code> steps and other agent tools are not jailed.</li>
+<li>Updates are not signed.</li>
 <li>Some concurrency and crash cases are suspected from reading the code and not yet resolved.</li>
 <li>Many parts have no unit tests yet.</li>
 <li>Commands and timeouts have been tested on Linux only.</li>

@@ -13,7 +13,8 @@ everything this binary prints follows
 [cli-output-spec](https://cli-specs.intrane.fr/).
 
 > **Early project, with known safety gaps.** Read [Limits](#limits) before
-> giving an agent the `cmd` or job tools. They are not a sandbox.
+> giving an agent the `cmd` or job tools. Their allow lists are not a sandbox;
+> [jails](#jailed-commands) are opt-in.
 
 ```sh
 go build -o bin/ahub . && ./bin/ahub install     # build from source
@@ -883,9 +884,9 @@ trust.
 ## Limits
 
 - **`cmd` and job tools:** arguments are limited to your patterns, but this is
-  not a sandbox. A permitted command runs with your user's rights, so it can
-  reach whatever you can, `ahub`'s profile included. Its environment is limited
-  to the basics and what you allow.
+  not a sandbox. A permitted command with no [jail rule](#jailed-commands) runs
+  with your user's rights, so it can reach whatever you can, `ahub`'s profile
+  included. Its environment is limited to the basics and what you allow.
 - **Updates:** unsigned, and not checked for being newer (see above).
 - **Concurrency and crashes:** some cases are suspected from reading the code
   and not yet resolved. See the [roadmap](docs/ROADMAP.md).
