@@ -88,7 +88,16 @@ func (f *forwarder) to(pid int) {
 func (f *forwarder) pass(pid int, sig syscall.Signal) {
 	_ = syscall.Kill(-pid, sig)
 	signal.Stop(f.signals)
+	reraise(sig)
+}
+
+// reraise delivers sig to this process and then waits for it to take effect.
+// kill(2) may be handled on another thread, so returning at once lets the
+// caller finish and exit(0) first: the signal is swallowed and a unattended
+// run carries on as if nothing had happened.
+func reraise(sig syscall.Signal) {
 	_ = syscall.Kill(os.Getpid(), sig)
+	time.Sleep(5 * time.Second)
 }
 
 // stop ends the listening. A signal caught but not yet passed on still has to
@@ -99,7 +108,7 @@ func (f *forwarder) stop() {
 	f.running.Wait()
 	select {
 	case sig := <-f.signals:
-		_ = syscall.Kill(os.Getpid(), sig.(syscall.Signal))
+		reraise(sig.(syscall.Signal))
 	default:
 	}
 }
