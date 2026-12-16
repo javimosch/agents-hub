@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -143,7 +145,10 @@ func configCmd(fl *flags) {
 			out.Fail(out.ValidationError, "validation_error", "give a profile name")
 		}
 		if _, ok := f.Profiles[name]; !ok {
-			f.Profiles[name] = Config{}
+			// A typo must not silently switch to a fresh, empty profile.
+			out.Fail(out.InvalidValue, "unknown_profile",
+				fmt.Sprintf("no profile named %q; existing profiles: %s", name, strings.Join(profileNames(f), ", ")),
+				"ahub config show", "ahub config set --profile "+name+" <settings> to create it")
 		}
 		f.ActiveProfile = name
 		if err := saveFile(f); err != nil {
@@ -186,15 +191,22 @@ func applyConfigSet(fl *flags, p *Config) (changed []string, asked bool) {
 	}
 	set("bkn_url", fl.bknURL, &p.BknURL)
 	set("provider", fl.provider, &p.Provider)
+	if u, err := url.Parse(fl.providerURL); fl.providerURL != "" && (err != nil ||
+		(u.Scheme != "http" && u.Scheme != "https") || u.Host == "") {
+		out.Fail(out.InvalidValue, "invalid_value",
+			fmt.Sprintf("--provider-url %q is not an http(s) URL", fl.providerURL),
+			"ahub config set --provider-url https://api.example.com/v1")
+	}
 	set("provider_url", fl.providerURL, &p.ProviderURL)
 	set("model", fl.model, &p.Model)
 	set("provider_key", fl.str("provider-key"), &p.ProviderKey)
-	if n := fl.intVal("timeout", 0); n > 0 {
+	if n, ok := positiveFlag(fl, fl.has("timeout"), "timeout"); ok {
 		p.TimeoutSecs = n
 		changed = append(changed, "timeout_secs")
 	}
 	for _, c := range fl.list("allow-cmd") {
 		asked = true
+		checkAllowCmd(c)
 		if !contains(p.AllowCmds, c) {
 			p.AllowCmds = append(p.AllowCmds, c)
 			changed = append(changed, "allow_cmds")
@@ -281,15 +293,15 @@ func applyConfigSet(fl *flags, p *Config) (changed []string, asked bool) {
 		p.AllowHosts = without(p.AllowHosts, hst)
 		changed = append(changed, "allow_hosts")
 	}
-	if n := fl.intVal("daily-token-budget", 0); n > 0 {
+	if n, ok := positiveFlag(fl, fl.has("daily-token-budget"), "daily-token-budget"); ok {
 		p.DailyTokenBudget = n
 		changed = append(changed, "daily_token_budget")
 	}
-	if n := fl.intVal("job-retention-days", 0); n > 0 {
+	if n, ok := positiveFlag(fl, fl.has("job-retention-days"), "job-retention-days"); ok {
 		p.JobRetentionDays = n
 		changed = append(changed, "job_retention_days")
 	}
-	if n := fl.intVal("provider-timeout", 0); n > 0 {
+	if n, ok := positiveFlag(fl, fl.has("provider-timeout"), "provider-timeout"); ok {
 		p.ProviderTimeoutSecs = n
 		changed = append(changed, "provider_timeout_secs")
 	}
@@ -332,4 +344,35 @@ func profileNames(f File) []string {
 		names = append(names, n)
 	}
 	return names
+}
+
+// positiveFlag reads a flag that must be a positive integer. Absent is not an
+// error; present but unparsable or <= 0 is, and the error names flag and value
+// so the caller does not retry the same shape.
+func positiveFlag(fl *flags, present bool, name string) (int, bool) {
+	if !present {
+		return 0, false
+	}
+	v := fl.str(name)
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n <= 0 {
+		out.Fail(out.InvalidValue, "invalid_value",
+			fmt.Sprintf("--%s %q must be a positive whole number", name, v),
+			"give --"+name+" a whole number above 0, like 60")
+	}
+	return n, true
+}
+
+// checkAllowCmd refuses an empty command or one with shell metacharacters:
+// the allowlist holds argv prefixes, never shell text.
+func checkAllowCmd(c string) {
+	if strings.TrimSpace(c) == "" {
+		out.Fail(out.InvalidValue, "invalid_value", "--allow-cmd needs a command, got an empty value",
+			"ahub config set --allow-cmd 'git log'")
+	}
+	if i := strings.IndexAny(c, ";&|`$<>()\\\n"); i >= 0 {
+		out.Fail(out.InvalidValue, "invalid_value",
+			fmt.Sprintf("--allow-cmd %q contains shell character %q; give a plain command prefix, not shell text", c, c[i]),
+			"ahub config set --allow-cmd 'git log'")
+	}
 }

@@ -163,7 +163,7 @@
   "concepts": {
     "owner scoping": "bkn stamps every document with your user id from your token and filters reads by it. ahub never sends an owner field, so it cannot read or write another user's threads even if this code has a bug.",
     "provider": "Any OpenAI-compatible /chat/completions endpoint: OpenAI, Mistral, Ollama, vLLM, OpenRouter. Set it once with `ahub config set --provider-url ... --provider-key ...`.",
-    "profile": "A named set of {bkn url, token, provider, model}, like an aws-cli profile. Switch with --profile or `ahub config set-profile <n>`.",
+    "profile": "A named set of {bkn url, token, provider, model}, like an aws-cli profile. Switch with --profile or `ahub config set-profile <n>` (the profile must exist; create one with `ahub config set --profile <n> ...`).",
     "seq": "Messages are ordered by an integer seq, not by timestamp, so two messages written in the same millisecond can never come back swapped.",
     "memory": "Recall is delegated to the memgraph CLI: explicit argv, no shell, validated values, a timeout and a character budget. ahub implements no retrieval of its own and stores no embeddings.",
     "skills": "A skill is a SKILL.md resolved by name through memgraph's skill graph. ahub reads only the file memgraph pointed at, only when the skill was named, and only if it is markdown.",
